@@ -18,9 +18,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Live Translate",
+  title: "Live Übersetzer",
   description:
-    "Real-time broadcast translation powered by the Gemini Live API.",
+    "Arabische Vorträge live übersetzen und auf dem Handy verfolgen.",
 };
 
 export default function RootLayout({
@@ -29,7 +29,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="de">
       <body>{children}</body>
     </html>
   );

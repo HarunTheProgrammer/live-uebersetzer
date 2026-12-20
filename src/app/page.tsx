@@ -30,7 +30,7 @@ export default function Home() {
   
   const [restrictLanguages, setRestrictLanguages] = useState(true);
   const [selectedLanguages, setSelectedLanguages] = useState<string[]>([
-    "en", "zh-Hans", "hi", "es", "fr", "ar", "bn", "pt-BR", "ru", "ur"
+    "de"
   ]);
   const [langSearch, setLangSearch] = useState("");
   const [systemInstruction, setSystemInstruction] = useState("");
@@ -88,7 +88,7 @@ export default function Home() {
       <div className="container" style={{ textAlign: "center" }}>
         {/* Title */}
         <h1 className="display display-xl enter" style={{ marginBottom: 24 }}>
-          <em>Live</em> Translate
+          <em>Live</em> Übersetzer
         </h1>
 
         {/* Subtitle */}
@@ -96,8 +96,8 @@ export default function Home() {
           className="body enter-d1"
           style={{ maxWidth: 340, margin: "0 auto 48px" }}
         >
-          Broadcast your voice. Attendees choose their language.
-          Translation spins up on demand.
+          Arabische Vorträge live übersetzen.
+          Dein Publikum hört per QR-Code auf dem eigenen Handy zu.
         </p>
 
         {/* Inputs */}
@@ -115,7 +115,7 @@ export default function Home() {
             <input
               type="password"
               className="input-field"
-              placeholder="Enter broadcast password"
+              placeholder="Veranstalterpasswort"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               style={{ textAlign: "center" }}
@@ -125,7 +125,7 @@ export default function Home() {
           <input
             type="text"
             className="input-field"
-            placeholder="Event ID (optional, e.g. weekly-sync)"
+            placeholder="Veranstaltung (optional, z. B. freitagsvortrag)"
             value={eventId}
             onChange={(e) => setEventId(e.target.value)}
             style={{ textAlign: "center" }}
@@ -133,7 +133,7 @@ export default function Home() {
           />
           <textarea
             className="input-field"
-            placeholder="Custom system instructions (optional, e.g. terminology, tone, context)"
+            placeholder="Übersetzungshinweise (optional, z. B. Fachbegriffe und Kontext)"
             value={systemInstruction}
             onChange={(e) => setSystemInstruction(e.target.value)}
             rows={3}
@@ -152,7 +152,7 @@ export default function Home() {
                 }}
                 style={{ accentColor: "var(--fg)", cursor: "pointer" }}
               />
-              Restrict attendee languages
+              Verfügbare Zielsprachen festlegen
             </label>
 
             {restrictLanguages && (
@@ -186,7 +186,7 @@ export default function Home() {
                             cursor: "pointer",
                             transition: "all 0.15s ease",
                           }}
-                          title="Click to remove"
+                          title="Zum Entfernen anklicken"
                         >
                           <span>{lang.flag}</span>
                           <span style={{ color: "var(--fg-secondary)" }}>{lang.name}</span>
@@ -199,7 +199,7 @@ export default function Home() {
 
                 <input
                   type="text"
-                  placeholder="Search languages..."
+                  placeholder="Sprache suchen..."
                   className="input-field"
                   value={langSearch}
                   onChange={(e) => setLangSearch(e.target.value)}
@@ -217,7 +217,7 @@ export default function Home() {
                   gap: 6
                 }}>
                   {filteredLanguages.length === 0 ? (
-                    <span style={{ fontSize: "12px", color: "var(--fg-tertiary)" }}>No languages found</span>
+                    <span style={{ fontSize: "12px", color: "var(--fg-tertiary)" }}>Keine Sprache gefunden</span>
                   ) : (
                     filteredLanguages.map(lang => {
                       const isChecked = selectedLanguages.includes(lang.code);
@@ -241,21 +241,21 @@ export default function Home() {
                 </div>
                 
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: "var(--fg-tertiary)" }}>
-                  <span>{selectedLanguages.length} selected</span>
+                  <span>{selectedLanguages.length} ausgewählt</span>
                   <div style={{ display: "flex", gap: 8 }}>
                     <button 
                       type="button" 
                       onClick={() => setSelectedLanguages(SUPPORTED_LANGUAGES.map(l => l.code))}
                       style={{ background: "none", border: "none", color: "inherit", cursor: "pointer", textDecoration: "underline" }}
                     >
-                      Select all
+                      Alle auswählen
                     </button>
                     <button 
                       type="button" 
                       onClick={() => setSelectedLanguages([])}
                       style={{ background: "none", border: "none", color: "inherit", cursor: "pointer", textDecoration: "underline" }}
                     >
-                      Clear
+                      Auswahl leeren
                     </button>
                   </div>
                 </div>
@@ -284,7 +284,7 @@ export default function Home() {
                 <span className="spinner" /> Creating…
               </>
             ) : (
-              "Create session"
+              "Vortrag starten"
             )}
           </button>
         </div>
@@ -302,9 +302,9 @@ export default function Home() {
         >
           <hr className="rule" />
           {[
-            "Speak into your microphone — your audio goes live",
-            "Share the QR code with your audience",
-            "Each language picked spins up one Gemini session",
+            "Mikrofon oder Mischpult am Rechner auswählen",
+            "QR-Code mit den Zuhörern teilen",
+            "Eine gemeinsame Übersetzung je gewählter Zielsprache",
           ].map((text, i) => (
             <div key={i}>
               <div
@@ -329,7 +329,7 @@ export default function Home() {
 
         {/* Footer */}
         <p className="mono enter-d4" style={{ marginTop: 48 }}>
-          Powered by Gemini Live API + LiveKit
+          Automatische KI-Übersetzung · Gemini + LiveKit
         </p>
       </div>
     </div>
