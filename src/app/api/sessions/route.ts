@@ -45,6 +45,14 @@ export async function POST(req: NextRequest) {
     }
 
     let sessionId: string;
+    const requiredSettings = ["GEMINI_API_KEY", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"];
+    if (requiredSettings.some((name) => !process.env[name]?.trim())) {
+      return NextResponse.json(
+        { error: "Die Einrichtung ist noch unvollständig. Bitte Gemini- und LiveKit-Zugangsdaten in .env.local eintragen und den Server neu starten." },
+        { status: 503 }
+      );
+    }
+
     if (eventId && typeof eventId === "string" && eventId.trim().length > 0) {
       // Sanitize: lowercase, replace spaces/special chars with hyphens, allow alphanumeric, -, _
       sessionId = eventId
