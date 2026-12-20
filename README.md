@@ -1,5 +1,11 @@
 # Live Translate
 
+## Live Übersetzer fork
+
+Deutsche Einrichtung und Architektur unter [docs/START-DE.md](docs/START-DE.md).
+Der eigene Entwicklungsstand verwendet Deutsch als vorausgewählte Zielsprache.
+Die folgende Dokumentation stammt aus dem Upstream-Projekt.
+
 Real-time broadcast translation powered by the Gemini Live API and LiveKit.
 
 An organizer speaks into their mic — attendees pick a language and hear a live AI translation. Each language spins up exactly one Gemini Live API session, shared across all listeners requesting that language.

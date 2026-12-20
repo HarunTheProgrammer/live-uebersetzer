@@ -4,9 +4,12 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:windows": "next dev --webpack --hostname 127.0.0.1",
     "build": "next build",
+    "build:windows": "next build --webpack",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@livekit/components-react": "^2.9.21",
