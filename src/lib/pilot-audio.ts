@@ -1,0 +1,56 @@
+export type Binding = {sessionId:string;sectionId:string;streamId:string};
+export class PilotAudio {
+  private stream?: MediaStream;
+  private context?: AudioContext;
+  private socket?: WebSocket;
+  private node?: AudioWorkletNode;
+  private sending = false;
+  private closing = false;
+  private pausing = false;
+  private readyTimer?: ReturnType<typeof setTimeout>;
+  async prepare(deviceId:string, channel:number, level:(value:number)=>void, ended:()=>void) {
+    if(!navigator.mediaDevices?.getUserMedia) throw new Error('Mikrofon benötigt HTTPS oder localhost.');
+    try {
+      this.stream=await navigator.mediaDevices.getUserMedia({video:false,audio:{
+        ...(deviceId?{deviceId:{exact:deviceId}}:{}), channelCount:{ideal:2},
+        echoCancellation:false,noiseSuppression:false,autoGainControl:false,
+      }});
+      const track=this.stream.getAudioTracks()[0]; const settings=track.getSettings();
+      if(channel>0&&(!settings.channelCount||settings.channelCount<=channel))throw new Error('Der ausgewählte Kanal ist auf diesem Gerät nicht verfügbar.');
+      track.onended=()=>{if(!this.closing){this.close();ended();}};
+      this.context=new AudioContext({sampleRate:16000});
+      if(this.context.sampleRate!==16000)throw new Error('Dieser Browser unterstützt den benötigten 16-kHz-Audiokontext nicht.');
+      await this.context.audioWorklet.addModule('/pcm-worklet.js');
+      const source=this.context.createMediaStreamSource(this.stream);
+      const splitter=this.context.createChannelSplitter(Math.max(2,settings.channelCount||1));
+      this.node=new AudioWorkletNode(this.context,'pcm-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
+      const silent=this.context.createGain();silent.gain.value=0;
+      source.connect(splitter);splitter.connect(this.node,channel);this.node.connect(silent);silent.connect(this.context.destination);
+      this.node.port.onmessage=({data}:{data:{bytes:ArrayBuffer;level:number}})=>{
+        level(data.level);
+        if(!this.sending||this.socket?.readyState!==WebSocket.OPEN)return;
+        if(this.socket.bufferedAmount>32000){this.close();ended();return;}
+        this.socket.send(data.bytes);
+      };
+      await this.context.resume();
+      return `${track.label} · Eingang ${settings.sampleRate||'?'} Hz / ${settings.channelCount||'?'} Kanal/Kanäle · Kanal ${channel+1} → PCM16, 16 kHz, Mono`;
+    }catch(error){this.close();throw error;}
+  }
+  connect(binding:Binding, disconnected:()=>void) {
+    return new Promise<void>((resolve,reject)=>{
+      let ready=false;
+      const ws=this.socket=new WebSocket(`${location.protocol==='https:'?'wss:':'ws:'}//${location.host}/audio?role=director`);
+      this.readyTimer=setTimeout(()=>{reject(new Error('Tonverbindung wurde nicht rechtzeitig bestätigt.'));this.close();},20000);
+      ws.onopen=()=>ws.send(JSON.stringify(binding));
+      ws.onmessage=event=>{
+        const data=JSON.parse(event.data);
+        if(data.type==='ready'){clearTimeout(this.readyTimer);ready=true;this.sending=true;resolve();}
+        if(data.type==='paused'){this.sending=false;this.pausing=true;}
+      };
+      ws.onclose=()=>{clearTimeout(this.readyTimer);if(!ready)reject(new Error('Tonverbindung konnte nicht gestartet werden.'));if(!this.closing){this.close();if(!this.pausing)disconnected();}};
+      ws.onerror=()=>{if(!ready)reject(new Error('Tonverbindung fehlgeschlagen.'));};
+    });
+  }
+  pause(){this.sending=false;this.pausing=true;this.stream?.getTracks().forEach(t=>{t.enabled=false;});}
+  close(){this.closing=true;this.sending=false;clearTimeout(this.readyTimer);this.stream?.getTracks().forEach(t=>t.stop());this.node?.disconnect();void this.context?.close();this.socket?.close();}
+}
