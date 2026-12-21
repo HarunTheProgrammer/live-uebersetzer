@@ -39,8 +39,11 @@ alle Anmeldungen. Eine abgelaufene Sendeberechtigung beendet den Übersetzungsst
 6. **Deutsch / Fragerunde** hält die Übertragung an. **Anzeige sofort stoppen**
    leert die Leseransicht. Danach kann nur die Regie ausdrücklich neu starten.
 
-Pause und Fragerunde schließen den Gemini-Audioweg nach maximal fünf Sekunden
-Nachlauf. Bereits abgeschlossene Zeilen bleiben lesbar. Ein neuer Abschnitt
+Pause und Fragerunde übertragen zuerst auch den letzten kurzen Audioblock und
+warten auf dessen Bestätigung vom Backend. Anschließend wird das Audio-Ende an
+Gemini gesendet: mindestens 15 Sekunden Nachlauf, danach Abschluss nach fünf
+Sekunden ohne weitere Ausgabe, spätestens nach 45 Sekunden. Diese Ruhephase ist
+keine Garantie einer vollständigen Übersetzung. Bereits abgeschlossene Zeilen bleiben lesbar. Ein neuer Abschnitt
 beginnt mit einer leeren Anzeige. Gespeicherte Moderationen bleiben in der
 Datenbank. Es gibt im Pilot noch keine Archivoberfläche oder Exportfunktion.
 
@@ -75,9 +78,23 @@ Kosten verursachen. Die tatsächliche Nutzung ist im internen Snapshot enthalten
 Deutsche und arabische Transkriptfragmente werden getrennt gesammelt. Stabile
 Textzeilen entstehen an Satzzeichen beziehungsweise nach längeren Textstücken;
 `turnComplete` wird nicht als Satzende behandelt. Ein unvollständiger Rest nach
-dem Nachlauf wird nicht als vollständiger Satz ausgegeben. Die Aufsicht sieht
-einen Hinweis. Ob Fragmentgrenzen, Abkürzungen und das letzte Wort zuverlässig
+dem Nachlauf wird dauerhaft als gesperrte Zeile gesichert. Die Aufsicht kann ihn
+mit dem Ton abgleichen und anschließend berichtigen oder freigeben. Arabische
+Resttexte bleiben intern erhalten. Ob Fragmentgrenzen, Abkürzungen und das letzte Wort zuverlässig
 behandelt werden, muss der Fünf-Minuten-Test am echten Modell zeigen.
+
+Regie und Aufsicht sehen eine **Übertragungsdiagnose**: weitergereichte Audioblöcke,
+letzter Pegel über 1 %, Empfangszeiten und Zeichenmengen des arabischen und deutschen
+Transkripts sowie noch nicht veröffentlichte Textreste. Ein Audiopegel beweist
+keine verständliche Sprache; Empfangszeiten sind keine Sprechzeitpunkte. Bleibt
+Deutsch stehen, während Arabisch weiterkommt, liegt der Rückstand hinter der
+Audioübertragung. Deutscher Resttext zeigt dagegen bereits empfangenen, noch
+nicht als Zeile ausgegebenen Text. Frühere Abschnitte behalten ihre Abschlussberichte;
+die letzten fünf sind intern aufklappbar. Leser erhalten diese Diagnosedaten nicht.
+
+Auch bei Verbindungsabbruch und Serverneustart werden empfangene Textreste gesichert.
+Vom Modell gar nicht gelieferte Übersetzungen können damit nicht rekonstruiert werden.
+Für Tests vor dieser Änderung gibt es keine nachträglichen Diagnosewerte.
 
 `pilot/glossary.json` enthält bewusst ein leeres Glossar. Für freigegebene Begriffe
 höchstens 25 Einträge in der Form `{"ar":"...","de":"..."}` ergänzen, `version`

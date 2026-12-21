@@ -128,6 +128,16 @@ späte Ausgaben. Pause und Fragerunde schließen nach begrenztem Nachlauf. Eine
 weitere Regie kann keine zweite Sendeberechtigung erhalten. Beim Prozessneustart
 werden alte Sender ungültig; Moderationen und Stopps bleiben gespeichert.
 
+Beim Pausieren leert das AudioWorklet auch seinen letzten Teilblock. Ein
+WebSocket-Bestätigungspaket bestätigt dessen Verarbeitung im Backend, bevor der
+Browser Pause anfordert. `audioStreamEnd` startet mindestens 15 Sekunden Nachlauf;
+fünf Sekunden ohne weitere Modell-Ausgabe beenden ihn, spätestens endet er nach
+45 Sekunden. Dies ist eine lokale Heuristik und keine Vollständigkeitsbestätigung.
+Empfangene deutsche Resttexte werden als gesperrte Zeilen gespeichert, arabische
+Reste intern. Nur die Aufsicht kann deutsche Reste prüfen und freigeben.
+Diagnosewerte und Abschlussberichte sind ausschließlich für Regie und Aufsicht
+sichtbar. Bereits empfangene Reste bleiben auch nach Abbruch oder Neustart erhalten.
+
 SSE liefert vollständige, rollenabhängige Snapshots. Ein neuer Abonnent wird vor
 dem Lesen registriert. Browser leeren die Lesefläche bei Verbindungsfehlern,
 Hintergrundwechsel und Wiederkehr aus dem Seiten-Cache. Erst ein neuer vollständiger

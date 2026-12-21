@@ -5,10 +5,11 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {PilotAudio, type Binding} from '@/lib/pilot-audio';
 import styles from './Pilot.module.css';
+import PilotDiagnostics,{type StreamDiagnostics} from './PilotDiagnostics';
 
 type Role='reader'|'moderator'|'director';
-type Line={id:string;number:number;version:number;de:string;status:'live'|'held'|'corrected';correction:null|{reason:string;time:string;revision:number}};
-type Snapshot={sessionId:string;sectionId:string|null;section:number;revision:number;mode:'live'|'pause'|'german'|'stopped';transport:'idle'|'connecting'|'ready'|'draining'|'error';notice:string;engine:'demo'|'gemini';lines:Line[];arabic?:{id:string;text:string;at:string}[];usage?:{totalTokenCount:number|null}|null};
+type Line={id:string;number:number;version:number;de:string;incomplete?:boolean;status:'live'|'held'|'corrected';correction:null|{reason:string;time:string;revision:number}};
+type Snapshot={sessionId:string;sectionId:string|null;section:number;revision:number;mode:'live'|'pause'|'german'|'stopped';transport:'idle'|'connecting'|'ready'|'draining'|'error';notice:string;engine:'demo'|'gemini';lines:Line[];arabic?:{id:string;text:string;at:string;incomplete?:boolean}[];usage?:{totalTokenCount:number|null}|null;diagnostics?:StreamDiagnostics|null;reports?:StreamDiagnostics[]};
 const titles={reader:'Live mitlesen',moderator:'Aufsicht',director:'Regie'};
 const modes={live:'Live',pause:'Pause',german:'Übersetzung im Saal / Fragerunde',stopped:'Anzeige gestoppt'};
 
@@ -80,7 +81,8 @@ export default function Pilot({role}:{role:Role}) {
   },[authorized,request,role]);
 
   useEffect(()=>()=>audio.current?.close(),[]);
-  useEffect(()=>{if(follow)tail.current?.scrollIntoView({block:'end'});},[snapshot?.revision,follow]);
+  const lastLine=snapshot?.lines.at(-1);
+  useEffect(()=>{if(follow)tail.current?.scrollIntoView({block:'end'});},[lastLine?.id,lastLine?.version,follow]);
   useEffect(()=>{
     if(snapshot&&snapshot.mode!=='live')audio.current?.pause();
     if(snapshot&&(snapshot.mode==='stopped'||snapshot.transport==='error'||snapshot.transport==='idle')){audio.current?.close();audio.current=null;}
@@ -93,7 +95,8 @@ export default function Pilot({role}:{role:Role}) {
     await run(async()=>{
       const starting=['start','restart'].includes(type);
       if(starting){audio.current?.close();audio.current=null;}
-      else audio.current?.pause();
+      else if(type==='stop')audio.current?.pause();
+      else if(audio.current&&!await audio.current.finishInput())setError('Der letzte Audioblock wurde nicht bestätigt. Bitte die Diagnose des Tonendes prüfen.');
       let prepared:PilotAudio|null=null;
       try{
         if(starting&&engine==='gemini'){
@@ -116,7 +119,7 @@ export default function Pilot({role}:{role:Role}) {
     const stream=await navigator.mediaDevices.getUserMedia({audio:true});stream.getTracks().forEach(t=>t.stop());
     setDevices((await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'));
   });}
-  const showText=snapshot&&snapshot.mode!=='stopped'&&!['error','connecting'].includes(snapshot.transport);
+  const showText=snapshot&&snapshot.mode!=='stopped'&&(role!=='reader'||!['error','connecting'].includes(snapshot.transport));
   const correction=showText?[...snapshot.lines].filter(l=>l.correction&&l.status!=='held').sort((a,b)=>b.correction!.revision-a.correction!.revision)[0]:undefined;
   const jump=(id:string)=>{setFollow(false);document.getElementById(`line-${id}`)?.scrollIntoView({block:'center',behavior:'smooth'});};
 
@@ -134,19 +137,21 @@ export default function Pilot({role}:{role:Role}) {
           <div className={styles.controls}><button disabled={busy||!snapshot||snapshot.mode==='live'||snapshot.transport==='draining'} onClick={()=>void session(snapshot?.mode==='stopped'?'restart':'start')}>{snapshot?.mode==='stopped'?'Ausdrücklich neu starten':'Neuen Abschnitt starten'}</button><button className={styles.secondary} disabled={busy||!snapshot||snapshot.mode==='stopped'} onClick={()=>void session('pause')}>Pause</button><button className={styles.secondary} disabled={busy||!snapshot||snapshot.mode==='stopped'} onClick={()=>void session('german')}>Deutsch / Fragerunde</button>{engine==='demo'&&<button className={styles.secondary} disabled={busy||snapshot?.mode!=='live'} onClick={()=>void run(async()=>{await request('/demo/next',{});})}>Demo-Satz senden</button>}</div>
           <p>Neuer Abschnitt leert die aktuelle Leseransicht. Pause und Fragerunde behalten die bestätigten Zeilen.</p>
         </section>}
-        {role!=='reader'&&<button className={styles.stop} disabled={busy||!snapshot||snapshot.mode==='stopped'} onClick={()=>void session('stop')}>Anzeige sofort stoppen</button>}
+        {role!=='reader'&&<button className={styles.stop} disabled={!snapshot||snapshot.mode==='stopped'} onClick={()=>void session('stop')}>Anzeige sofort stoppen</button>}
+        {role!=='reader'&&snapshot&&<PilotDiagnostics report={snapshot.diagnostics||null} reports={snapshot.reports||[]} transport={snapshot.transport}/>}
         {role==='reader'&&<div className={styles.toolbar}><div className={styles.controls}><button className={styles.secondary} aria-label="Schrift verkleinern" onClick={()=>setFont(x=>Math.max(18,x-2))}>A−</button><button className={styles.secondary} aria-label="Schrift vergrößern" onClick={()=>setFont(x=>Math.min(36,x+2))}>A+</button><button className={styles.secondary} onClick={()=>setDark(x=>!x)}>{dark?'Helle Ansicht':'Dunkle Ansicht'}</button><label><input type="checkbox" checked={follow} onChange={e=>setFollow(e.target.checked)}/> Automatisch folgen</label></div>{correction&&<button className={styles.correctionLink} onClick={()=>jump(correction.id)}>Berichtigung in Zeile {correction.number} ansehen ↗</button>}</div>}
         <div className={role==='moderator'?styles.columns:undefined}>
           <section aria-label="Deutscher Lesetext" className={styles.transcript} style={{fontSize:role==='reader'?font:20}} onWheel={()=>setFollow(false)} onTouchMove={()=>setFollow(false)}>
             {showText&&snapshot.lines.length?snapshot.lines.map(line=><article id={`line-${line.id}`} key={line.id} className={`${styles.line} ${line.status==='held'?styles.held:''} ${line.status==='corrected'?styles.corrected:''}`}>
               <div className={styles.lineMeta}><span>ZEILE {line.number}</span><span>{line.status==='held'?'Wird geprüft':line.status==='corrected'?'Berichtigt':'Vorläufig'}</span></div>
+              {role!=='reader'&&line.incomplete&&<small>Gesicherter Modellrest ohne erkannten Satzabschluss. Vor Freigabe mit dem Originalton abgleichen.</small>}
               <p>{line.de}</p>{line.correction&&line.status!=='held'&&<small>Berichtigung · {new Date(line.correction.time).toLocaleTimeString('de-DE',{timeZone:'Europe/Berlin'})} · {line.correction.reason}</small>}
               {role==='moderator'&&<div className={styles.controls}><button className={styles.secondary} disabled={busy} onClick={()=>void lineAction(line,line.status==='held'?'release':'hold')}>{line.status==='held'?'Freigeben':'Sperren'}</button><button className={styles.secondary} disabled={busy} onClick={()=>{setDraft({line,de:line.de,reason:''});setFollow(false);}}>Berichtigen</button><small>Version {line.version}</small></div>}
               {draft?.line.id===line.id&&role==='moderator'&&<form className={styles.edit} onSubmit={e=>{e.preventDefault();void lineAction(draft.line,'correct',draft.de,draft.reason);}}><label>Berichtigter deutscher Text<textarea value={draft.de} maxLength={700} required onChange={e=>setDraft({...draft,de:e.target.value})}/></label><label>Kurzer Grund (auch für Leser sichtbar)<input value={draft.reason} maxLength={140} required onChange={e=>setDraft({...draft,reason:e.target.value})}/></label>{draft.line.version!==line.version&&<p>Zeile inzwischen geändert. Dein Entwurf bleibt erhalten. <button type="button" className={styles.secondary} onClick={()=>setDraft({...draft,line})}>Aktuelle Version übernehmen</button></p>}<div className={styles.controls}><button disabled={busy||draft.line.version!==line.version}>Berichtigung veröffentlichen</button><button type="button" className={styles.secondary} onClick={()=>setDraft(null)}>Abbrechen</button></div></form>}
             </article>):<div className={styles.empty}><span>↳</span><h2>{!snapshot?'Warte auf Verbindung':snapshot.mode==='stopped'?'Die Anzeige wurde gestoppt':snapshot.transport==='error'?'Übertragung unterbrochen':'Bereit zum Mitlesen'}</h2><p>{snapshot?.mode==='stopped'?'Nur die Regie kann einen neuen Abschnitt freigeben.':!showText?'Die Anzeige bleibt bis zur sicheren Fortsetzung leer.':'Sobald der erste Satz vorliegt, erscheint er hier.'}</p></div>}
             <div ref={tail}/>
           </section>
-          {role==='moderator'&&<aside className={styles.arabic}><h2>Arabisches Transkript</h2><p>Separater Zeitverlauf, keine feste Zuordnung zu deutschen Zeilen.</p>{showText&&snapshot.arabic?.map(a=><div key={a.id}><small>{new Date(a.at).toLocaleTimeString('de-DE',{timeZone:'Europe/Berlin'})}</small><p lang="ar" dir="rtl">{a.text}</p></div>)}</aside>}
+          {role==='moderator'&&<aside className={styles.arabic}><h2>Arabisches Transkript</h2><p>Separater Zeitverlauf, keine feste Zuordnung zu deutschen Zeilen.</p>{showText&&snapshot.arabic?.map(a=><div key={a.id}>{a.incomplete&&<small>Unabgeschlossener arabischer Resttext</small>}<small>{new Date(a.at).toLocaleTimeString('de-DE',{timeZone:'Europe/Berlin'})}</small><p lang="ar" dir="rtl">{a.text}</p></div>)}</aside>}
         </div>
         {!follow&&role==='reader'&&<button className={styles.toLive} onClick={()=>setFollow(true)}>Zum Live-Text ↓</button>}
         <footer className={styles.footer}><span>Vorläufige Übersetzung · Kein geprüftes Wortprotokoll</span><button className={styles.secondary} onClick={()=>void run(async()=>{await request('/auth/logout',{});audio.current?.close();setAuthorized(false);setSnapshot(null);})}>Abmelden</button></footer>

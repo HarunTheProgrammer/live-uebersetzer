@@ -8,6 +8,7 @@ export class PilotAudio {
   private closing = false;
   private pausing = false;
   private readyTimer?: ReturnType<typeof setTimeout>;
+  private flushResult?: (confirmed:boolean)=>void;
   async prepare(deviceId:string, channel:number, level:(value:number)=>void, ended:()=>void) {
     if(!navigator.mediaDevices?.getUserMedia) throw new Error('Mikrofon benötigt HTTPS oder localhost.');
     try {
@@ -26,7 +27,13 @@ export class PilotAudio {
       this.node=new AudioWorkletNode(this.context,'pcm-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
       const silent=this.context.createGain();silent.gain.value=0;
       source.connect(splitter);splitter.connect(this.node,channel);this.node.connect(silent);silent.connect(this.context.destination);
-      this.node.port.onmessage=({data}:{data:{bytes:ArrayBuffer;level:number}})=>{
+      this.node.port.onmessage=({data}:{data:{type?:string;bytes:ArrayBuffer;level:number}})=>{
+        if(data.type==='flushed'){
+          this.sending=false;
+          if(this.socket?.readyState===WebSocket.OPEN)this.socket.send(JSON.stringify({type:'flush'}));
+          else this.flushResult?.(false);
+          return;
+        }
         level(data.level);
         if(!this.sending||this.socket?.readyState!==WebSocket.OPEN)return;
         if(this.socket.bufferedAmount>32000){this.close();ended();return;}
@@ -46,11 +53,22 @@ export class PilotAudio {
         const data=JSON.parse(event.data);
         if(data.type==='ready'){clearTimeout(this.readyTimer);ready=true;this.sending=true;resolve();}
         if(data.type==='paused'){this.sending=false;this.pausing=true;}
+        if(data.type==='flushed')this.flushResult?.(true);
       };
       ws.onclose=()=>{clearTimeout(this.readyTimer);if(!ready)reject(new Error('Tonverbindung konnte nicht gestartet werden.'));if(!this.closing){this.close();if(!this.pausing)disconnected();}};
       ws.onerror=()=>{if(!ready)reject(new Error('Tonverbindung fehlgeschlagen.'));};
     });
   }
+  async finishInput():Promise<boolean>{
+    if(!this.sending||this.closing||!this.node)return true;
+    this.pausing=true;this.stream?.getTracks().forEach(t=>{t.enabled=false;});
+    return new Promise(resolve=>{
+      const timer=setTimeout(()=>{this.pause();this.flushResult?.(false);},2500);
+      this.flushResult=confirmed=>{clearTimeout(timer);this.flushResult=undefined;resolve(confirmed);};
+      // Worklet sends its final short packet, then the WebSocket ordering barrier.
+      this.node!.port.postMessage({type:'flush'});
+    });
+  }
   pause(){this.sending=false;this.pausing=true;this.stream?.getTracks().forEach(t=>{t.enabled=false;});}
-  close(){this.closing=true;this.sending=false;clearTimeout(this.readyTimer);this.stream?.getTracks().forEach(t=>t.stop());this.node?.disconnect();void this.context?.close();this.socket?.close();}
+  close(){this.closing=true;this.sending=false;this.flushResult?.(false);clearTimeout(this.readyTimer);this.stream?.getTracks().forEach(t=>t.stop());this.node?.disconnect();void this.context?.close();this.socket?.close();}
 }

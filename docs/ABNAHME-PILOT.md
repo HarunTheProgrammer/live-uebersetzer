@@ -4,9 +4,12 @@ Stand: 21. Dezember 2026. **Technische Demo, noch keine Freigabe für Teilnehmer
 
 ## Durchgeführte Prüfungen
 
-- Zwölf automatisierte Tests für Rollen, Versionen, doppelte Befehle, Sperren,
+- 23 automatisierte Tests für Rollen, Versionen, doppelte Befehle, Sperren,
   Wiederfreigabe der letzten Berichtigung, Stopp, späte Pakete, Prozessneustart,
   Transaktionsfehler, exklusive Datenbanknutzung, PCM-Format und Gemini-Nachrichtenverarbeitung mit Testsocket.
+- Zusätzliche Abschlussfälle: verspätete Sätze nach mehr als fünf Sekunden,
+  verlängerter Nachlauf bei weiterer Ausgabe, 45-Sekunden-Grenze, letzte kurze
+  Audioblöcke, gesperrte Resttexte, Satzende vor Anführungszeichen und Diagnosewerte.
 - Produktionsbuild mit Webpack und TypeScript-Prüfung.
 - ESLint für den neuen Pilot-Code ohne Befund. Der ungenutzte Upstream-Code
   enthält weiterhin ältere Lint-Befunde; er wurde nicht pauschal umgeschrieben.
@@ -44,7 +47,10 @@ Datenbank. Er ruft kein Google-Modell auf und verändert nicht die Demo-Datenban
    Lesefassung darf erscheinen. Zwei parallele Bearbeitungen provozieren.
 6. Zum Dolmetscher wechseln, mindestens zwei Minuten pausieren und einen neuen
    Abschnitt beginnen. Letztes Wort vor der Pause und erste zehn Sekunden danach
-   prüfen. Die fünf Sekunden Nachlauf sind zunächst eine unbestätigte Einstellung.
+   prüfen. Nach Pause mindestens 15 Sekunden Nachlauf abwarten; weitere Ausgabe
+   verlängert ihn bis maximal 45 Sekunden. Diagnose für Audio, Arabisch, Deutsch
+   und Bestätigung des letzten Audioblocks vergleichen. Gesperrte Restzeilen in
+   der Aufsicht prüfen. Die Ruhephase beweist keine vollständige Übersetzung.
 7. Regie-Tab schließen, Netz verlieren, Modellabbruch und Stopp testen. Kein
    Weiterlaufen ohne Sender. Nutzungswerte und tatsächliche Verzögerung festhalten.
 

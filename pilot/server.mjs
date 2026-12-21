@@ -25,8 +25,8 @@ function validOrigin(req){if(req.headers.origin!==origin)throw new PilotError(40
 async function body(req){let bytes=0,parts=[];for await(const chunk of req){bytes+=chunk.length;if(bytes>8192)throw new PilotError(413,'Anfrage zu groß.');parts.push(chunk);}try{const value=JSON.parse(Buffer.concat(parts).toString());if(!value||typeof value!=='object'||Array.isArray(value))throw new Error();return value;}catch{throw new PilotError(400,'Ungültiges JSON-Objekt.');}}
 function publish(){for(const c of clients){if(!logins.has(c.auth.token)||c.auth.expires<=Date.now()){c.res.end();clients.delete(c);continue;}try{const snapshot=store.snapshot(c.auth.role,engine);if(c.res.writableLength>262144){c.res.end();clients.delete(c);continue;}c.res.write(`id: ${snapshot.sessionId}:${snapshot.revision}\nevent: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`);}catch{c.res.destroy();clients.delete(c);}}}
 function closeSender(){if(!sender)return;const old=sender;sender=null;clearTimeout(old.reservation);clearTimeout(old.limit);clearInterval(old.watchdog);old.adapter?.close();old.ws?.close();}
-function failStream(id,message){if(sender?.id===id)closeSender();try{store.updateStream(id,s=>{s.streamId=null;s.transport='error';s.notice=message;s.mode='pause';});publish();}catch{for(const c of clients)c.res.destroy();clients.clear();}}
-function draining(){if(!sender)return;sender.ws?.send(JSON.stringify({type:'paused'}));if(sender.adapter)sender.adapter.drain();else{const id=sender.id;closeSender();store.updateStream(id,s=>{s.streamId=null;s.transport='idle';});publish();}}
+function failStream(id,message){const report=sender?.id===id?sender.adapter?.diagnostics():null;if(sender?.id===id)closeSender();try{store.finishStream(id,{...report,reason:'error',closedAt:new Date().toISOString()},message);publish();}catch{for(const c of clients)c.res.destroy();clients.clear();}}
+function draining(){if(!sender)return;clearTimeout(sender.limit);sender.ws?.send(JSON.stringify({type:'paused'}));if(sender.adapter)sender.adapter.drain();else{const id=sender.id;closeSender();store.updateStream(id,s=>{s.streamId=null;s.transport='idle';});publish();}}
 const server=createServer(async(req,res)=>{
   let path;try{path=new URL(req.url,origin).pathname;}catch{return json(res,400,{error:'Ungültige Adresse.'});}
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
@@ -48,6 +48,7 @@ const server=createServer(async(req,res)=>{
     if(path==='/session/actions'&&req.method==='POST'){
       validOrigin(req);const auth=authenticated(req);const a=await body(req);
       if(['start','restart'].includes(a.type)&&engine==='gemini'&&!process.env.GEMINI_API_KEY)throw new PilotError(503,'Gemini-Zugang fehlt. Kein automatischer Wechsel zu Demodaten.');
+      if(a.type==='stop'&&['director','moderator'].includes(auth.role)&&sender?.adapter)store.updateStream(sender.id,s=>{s.diagnostics=sender.adapter.diagnostics();});
       const result=store.action(auth.role,auth.actor,a);
       if(!result.duplicate){
         if(['start','restart'].includes(a.type)){
@@ -88,12 +89,14 @@ server.on('upgrade',(req,socket,head)=>{
               onReady:()=>{if(sender!==active||store.get().mode!=='live')return;active.seen=Date.now();store.updateStream(active.id,s=>{s.transport='connecting';s.notice='Gemini bereit. Warte auf Ton.';});ws.send(JSON.stringify({type:'ready'}));publish();},
               onText:(text,source)=>{if(sender===active&&store.append(active.id,text,source))publish();},
               onUsage:usage=>{if(sender===active)store.updateStream(active.id,s=>{s.usage={totalTokenCount:usage.totalTokenCount??null};});},
+              onDiagnostics:report=>{if(sender===active&&store.updateStream(active.id,s=>{s.diagnostics=report;}))publish();},
               onError:message=>{if(sender===active)failStream(active.id,message);},
-              onDrain:incomplete=>{if(sender!==active)return;closeSender();store.updateStream(active.id,s=>{s.streamId=null;s.transport='idle';if(incomplete)s.notice+=' · Letzter Satz möglicherweise unvollständig.';});publish();}
+              onDrain:report=>{if(sender!==active)return;try{store.finishStream(active.id,report);closeSender();publish();}catch{failStream(active.id,'Abschluss konnte nicht gespeichert werden.');}}
             });
             active.watchdog=setInterval(()=>{if(sender===active&&active.adapter.ready&&store.get().mode==='live'&&Date.now()-active.seen>10000)failStream(active.id,'Tonverbindung unterbrochen.');},1000);return;
           }
           if(store.get().mode!=='live')return;
+          if(!binary){const message=JSON.parse(data.toString());if(message.type!=='flush'||!active.adapter.ready)throw new Error();active.adapter.confirmInputFlush();ws.send(JSON.stringify({type:'flushed'}));return;}
           if(!binary||data.length%2||data.length>3200||!data.length||!active.adapter.ready)throw new Error();
           if(Date.now()-windowStart>1000){windowStart=Date.now();byteCount=0;}byteCount+=data.length;if(byteCount>48000)throw new Error();
           active.seen=Date.now();if(store.get().transport!=='ready'){store.updateStream(active.id,s=>{s.transport='ready';s.notice='Vorläufige Live-Übersetzung';});publish();}active.adapter.send(data);
