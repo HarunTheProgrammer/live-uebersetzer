@@ -17,7 +17,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  output: "standalone",
+  // The text pilot runs through pilot/server.mjs (HTTP, SSE and audio WebSocket).
+  // Next standalone output does not include that custom server.
   serverExternalPackages: ["@livekit/rtc-node", "ws"],
 };
 

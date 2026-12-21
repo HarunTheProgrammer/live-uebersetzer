@@ -1,3 +1,4 @@
+#
 # Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -11,35 +12,28 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+#
+#
 
-# --- Build stage ---
-FROM node:22-slim AS builder
-
+# Single-instance text pilot; original audio prototype is retained in Git history.
+FROM node:24-slim AS builder
 WORKDIR /app
-
-# Install dependencies
 COPY package.json package-lock.json ./
 RUN npm ci
-
-# Copy source and build
 COPY . .
 RUN npm run build
 
-# --- Production stage ---
-FROM node:22-slim AS runner
-
-RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
-
+FROM node:24-slim AS runner
 WORKDIR /app
-
 ENV NODE_ENV=production
 ENV PORT=8080
-
-# Copy standalone server + static assets
-COPY --from=builder /app/.next/standalone ./
-COPY --from=builder /app/.next/static ./.next/static
+ENV HOSTNAME=0.0.0.0
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/public ./public
-
+COPY --from=builder /app/pilot ./pilot
+COPY --from=builder /app/package.json /app/next.config.ts ./
+RUN mkdir /app/data && chown node:node /app/data
+USER node
 EXPOSE 8080
-
-CMD ["node", "server.js"]
+CMD ["node", "pilot/server.mjs", "--production"]

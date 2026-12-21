@@ -3,13 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "dev:windows": "next dev --webpack --hostname 127.0.0.1",
-    "build": "next build",
+    "dev": "node pilot/server.mjs",
+    "dev:windows": "node pilot/server.mjs",
+    "build": "next build --webpack",
     "build:windows": "next build --webpack",
-    "start": "next start",
+    "start": "node pilot/server.mjs --production",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test pilot/*.test.mjs",
+    "test:integration": "node pilot/integration.mjs",
+    "pilot:setup": "node pilot/setup.mjs"
   },
   "dependencies": {
     "@livekit/components-react": "^2.9.21",

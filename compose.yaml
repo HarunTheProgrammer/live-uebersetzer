@@ -1,21 +1,17 @@
-# Local desktop development only. Phone access requires HTTPS and reachable media ports.
+# Put a TLS reverse proxy in front for phone access; never expose plain HTTP publicly.
 services:
-  livekit:
-    image: livekit/livekit-server:v1.9.9
-    command: ["--dev", "--bind", "0.0.0.0"]
-    ports:
-      - "127.0.0.1:7880:7880"
-      - "127.0.0.1:7881:7881"
-      - "127.0.0.1:7882:7882/udp"
   app:
     build: .
-    env_file: .env.local
+    env_file: .env.pilot.local
     environment:
-      LIVEKIT_URL: ws://livekit:7880
       PORT: "8080"
       HOSTNAME: "0.0.0.0"
+      PILOT_DB: /app/data/pilot.sqlite
       NEXT_TELEMETRY_DISABLED: "1"
     ports:
       - "127.0.0.1:3000:8080"
-    depends_on:
-      - livekit
+    volumes:
+      - pilot-data:/app/data
+    restart: unless-stopped
+volumes:
+  pilot-data:
