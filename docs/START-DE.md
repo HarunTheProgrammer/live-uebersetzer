@@ -1,91 +1,142 @@
-# Live Übersetzer
+# Heidelberg-Pilot starten
 
-Eigene Weiterentwicklung von google-gemini/gemini-live-translate-livekit.
-Die Apache-2.0-Lizenz und die Copyright-Hinweise bleiben erhalten.
+## Voraussetzungen und erste Probe
 
-## Lokal starten
-
-Node.js 22 oder neuer und Docker Desktop mit Linux-Containern verwenden.
+Node.js 24 LTS, ein aktueller Browser und ein einzelner Serverprozess. Für die Demo
+sind weder Docker noch LiveKit noch ein Gemini-Schlüssel erforderlich.
 
 ```powershell
-Copy-Item .env.example .env.local
 npm ci
-docker compose up -d livekit
-npm run dev -- --hostname 127.0.0.1
+npm run pilot:setup
+npm run dev
 ```
 
-Falls Turbopack auf Windows keine Verzeichnisverknüpfungen erstellen darf,
-`npm run dev:windows` und `npm run build:windows` verwenden. Diese Befehle nutzen Webpack.
+`pilot:setup` erzeugt `.env.pilot.local` mit zufälligen, voneinander verschiedenen
+Codes. Eine vorhandene Datei wird nicht überschrieben. Geheimnisse stehen weder
+im Quellcode noch im Browser-Bundle. Daten liegen lokal unter `data/pilot.sqlite`.
+Beide Orte sind von Git ausgeschlossen.
 
-In `.env.local` den eigenen Gemini API-Key und ein Veranstalterpasswort eintragen.
-Die Datei wird von Git ignoriert. Das Modell muss für das Google-Konto verfügbar
-sein. Der vorhandene API-Handshake stammt aus dem Upstream-Projekt und muss mit
-dem tatsächlich verfügbaren Modell getestet werden.
+| Ansicht | URL lokal | Zugang aus `.env.pilot.local` |
+|---|---|---|
+| Mitlesen | http://localhost:3000/ | `READER_CODE` |
+| Aufsicht | http://localhost:3000/mod | `MODERATOR_PASSWORD` |
+| Regie | http://localhost:3000/admin | `DIRECTOR_PASSWORD` |
 
-Die Oberfläche läuft unter http://localhost:3000. Deutsch ist vorausgewählt.
-Den arabischen Vortrag über die Mikrofonquelle des Veranstalter-Browsers zuführen.
-Eine zweite Browserseite öffnet den Zuhörerlink. Erst bei einer angeforderten
-Übersetzung beginnt die kostenpflichtige Gemini-Verbindung.
+Die drei Rollen haben getrennte Cookies und funktionieren auch in verschiedenen
+Tabs desselben Browsers. Im Pilot sind es gemeinsame Codes je Rolle, keine
+persönlichen Benutzerkonten. Nur vertrauenswürdige Teammitglieder erhalten die
+beiden Bediencodes. Anmeldung gilt für zwei Stunden; ein Serverneustart beendet
+alle Anmeldungen. Eine abgelaufene Sendeberechtigung beendet den Übersetzungsstrom.
 
-Alternativ die gesamte Anwendung mit `docker compose up --build` starten.
-Die Compose-Konfiguration ist für Tests auf diesem Rechner ausgelegt. Für Handys
-benötigen wir eine erreichbare HTTPS-Webadresse, eine öffentliche WSS-Adresse für
-LiveKit und erreichbare WebRTC-Ports beziehungsweise TURN. Ein localhost-QR-Code
-funktioniert auf einem anderen Gerät nicht.
+1. In der Regie anmelden und **Neuen Abschnitt starten** wählen.
+2. Mit **Demo-Satz senden** fiktive Zeilen veröffentlichen. Der dritte Beispielsatz
+   enthält absichtlich einen Bedeutungsfehler, um das Eingreifen zu üben.
+3. Leseransicht mit dem Lesecode öffnen. Auf einem zweiten Gerät erst nach der
+   unten beschriebenen HTTPS-Einrichtung testen.
+4. In der Aufsicht eine Zeile sperren. Leser sehen nur „Wird geprüft“.
+5. Berichtigen und einen kurzen Grund angeben. Leser erhalten die neue Fassung
+   samt Uhrzeit und Sprungmarke. Die falsche Fassung ist nicht in ihrem Datenstand.
+6. **Deutsch / Fragerunde** hält die Übertragung an. **Anzeige sofort stoppen**
+   leert die Leseransicht. Danach kann nur die Regie ausdrücklich neu starten.
 
-## Architektur
+Pause und Fragerunde schließen den Gemini-Audioweg nach maximal fünf Sekunden
+Nachlauf. Bereits abgeschlossene Zeilen bleiben lesbar. Ein neuer Abschnitt
+beginnt mit einer leeren Anzeige. Gespeicherte Moderationen bleiben in der
+Datenbank. Es gibt im Pilot noch keine Archivoberfläche oder Exportfunktion.
 
-```mermaid
-sequenceDiagram
-    participant V as Veranstalter
-    participant A as Next.js
-    participant L as LiveKit
-    participant G as Gemini
-    participant Z as Zuhörer
-    V->>A: Veranstaltung anlegen
-    A-->>V: Veranstalterlink und QR-Code
-    V->>L: Arabisches Mikrofon-Audio
-    Z->>A: Deutsch anfordern
-    A->>L: Übersetzungsbot verbinden
-    loop Vortrag
-        L->>A: Original-Audio
-        A->>G: Audio übersetzen
-        G-->>A: Deutsche Sprache und Text
-        A->>L: Audio und Transkript veröffentlichen
-        L-->>Z: Übersetzung abspielen
-    end
+## Gemini für eine betreute Probe aktivieren
+
+In `.env.pilot.local` setzen, dann den Server neu starten:
+
+```dotenv
+PILOT_ENGINE=gemini
+GEMINI_API_KEY=hier_den_eigenen_Schluessel_eintragen
+GEMINI_MODEL=gemini-4-live-translate
 ```
 
-## Grenzen des aktuellen Prototyps
+Die Modellverfügbarkeit muss im eigenen Google-Projekt geprüft werden. Der
+Adapter folgt der [offiziellen Live-Translate-Dokumentation](https://aistudio.google.com/docs/live-api/live-translate).
+Ein abgelehntes Setup oder ein fehlender Schlüssel stoppt den Versuch; es gibt
+keinen automatischen Wechsel auf Demotext.
 
-- Veranstaltungen liegen im Arbeitsspeicher und gehen beim Neustart verloren.
-- Eine Backend-Instanz verwenden. Mehrere Instanzen benötigen gemeinsame Koordination.
-- Die Oberfläche außerhalb der Startseite ist überwiegend Englisch.
-- Kostenkontrolle, achtstündiger Betrieb, Sessionwechsel, Mobilgeräte und Last müssen getestet werden.
-- Ein Glossar kann als Übersetzungsanweisung vorgegeben werden. Seine Einhaltung ist nicht garantiert.
-- Vor öffentlichem Betrieb müssen die übernommenen API-Zugriffsrechte und Eingabeprüfungen geprüft werden.
+Im Regie-Browser **Eingänge anzeigen** wählen, Gerät und Kanal bewusst auswählen
+und dann einen Abschnitt starten. Angefordert werden unbearbeiteter Eingangston
+und ein 16-kHz-Audiokontext. Angezeigte Geräteeinstellungen und Pegel stammen aus
+dem Browser. Ein explizit gewähltes, fehlendes Gerät wird nicht still ersetzt.
+Der Browser resampelt zum Audiokontext, ein AudioWorklet sendet 100-ms-Blöcke als
+PCM16 Little Endian, mono, 16 kHz. Rohes Audio wird nicht gespeichert.
 
-## Prüfungen
+Der Server startet genau eine Gemini-Verbindung pro Abschnitt, unabhängig von
+der Leserzahl. Die Modellkonfiguration nutzt eine feste Stimme und
+`echoTargetLanguage: false`. Das Modell arbeitet im AUDIO-Modus; erzeugtes Audio
+wird verworfen und nicht an Leser verteilt. Diese API-Ausgabe kann trotzdem
+Kosten verursachen. Die tatsächliche Nutzung ist im internen Snapshot enthalten.
+
+Deutsche und arabische Transkriptfragmente werden getrennt gesammelt. Stabile
+Textzeilen entstehen an Satzzeichen beziehungsweise nach längeren Textstücken;
+`turnComplete` wird nicht als Satzende behandelt. Ein unvollständiger Rest nach
+dem Nachlauf wird nicht als vollständiger Satz ausgegeben. Die Aufsicht sieht
+einen Hinweis. Ob Fragmentgrenzen, Abkürzungen und das letzte Wort zuverlässig
+behandelt werden, muss der Fünf-Minuten-Test am echten Modell zeigen.
+
+`pilot/glossary.json` enthält bewusst ein leeres Glossar. Für freigegebene Begriffe
+höchstens 25 Einträge in der Form `{"ar":"...","de":"..."}` ergänzen, `version`
+ändern und `approvedBy` ausfüllen. Ohne Freigabevermerk werden nichtleere Glossare
+abgewiesen. Alternativ kann `GLOSSARY_FILE` auf eine eigene Datei zeigen. Keine
+Quellenrecherche oder weiteren KI-Agenten laufen neben der Übersetzung.
+
+## Betrieb und Zugriff vom Handy
+
+Für den lokalen Produktionsbuild:
 
 ```powershell
-npm run typecheck
-npm run lint
 npm run build
+npm start
 ```
 
-Für einen echten End-to-End-Test sind ein gültiger Gemini-Zugang, ein laufender
-LiveKit-Server und ein Audioeingang erforderlich.
+Builds verwenden Webpack, damit auf diesem Windows-Rechner keine
+Turbopack-Verzeichnisverknüpfungen benötigt werden. Der eigene Server ist
+notwendig; `next start` allein stellt die Pilot-Schnittstellen nicht bereit.
 
-## Stand der ersten Einrichtung
+Optional: `docker compose up --build -d`. Die Compose-Datei betreibt nur die App
+und bindet die Datenbank in das Volume `pilot-data` ein. Der Docker-Build ist hier
+noch nicht praktisch getestet, weil kein erreichbarer Docker-Daemon vorhanden war.
 
-- TypeScript-Prüfung bestanden.
-- Produktionsbuild mit Webpack bestanden.
-- Startseite im Browser geöffnet und Deutsch als Voreinstellung geprüft.
-- Fehlende Zugangsdaten ergeben HTTP 503 mit verständlichem Einrichtungshinweis.
-- Docker-Compose-Konfiguration erfolgreich validiert. Der Docker-Dienst war bei der Einrichtung nicht erreichbar.
-- ESLint meldet 16 Fehler und 4 Warnungen. Derselbe Befund wurde für den unveränderten Upstream-Code nachgewiesen.
-- Der native Turbopack-Build scheitert in dieser Windows-Umgebung an fehlenden Rechten für Verzeichnisverknüpfungen.
-- Noch kein Live-Audiotest und kein Lasttest durchgeführt.
-- Der öffentliche Fork liegt unter https://github.com/HarunTheProgrammer/live-uebersetzer.
-- Die ersten Anpassungen liegen im Branch `feature/arabic-german-bootstrap`.
-- Die Dateien wurden über die GitHub-Oberfläche übertragen, da der lokale Git-Anmeldungshelfer keinen Zugriff auf den Windows-Anmeldespeicher erhielt.
+Für Handys eine gemeinsame HTTPS-Domain und einen Reverse Proxy vor **genau einer**
+App-Instanz verwenden. `PUBLIC_ORIGIN=https://deine-domain.example` muss exakt zur
+Browseradresse passen. Der Proxy muss `/audio` als WebSocket durchreichen und für
+`/events` Pufferung deaktivieren sowie lange Verbindungen erlauben. Im Container
+lauscht die App auf Port 8080; Compose veröffentlicht Port 3000 nur lokal am Host.
+SSE sendet spätestens alle zehn Sekunden einen aktuellen Gesamtstand.
+
+Ein Handy kann nicht auf `localhost` des Entwicklungsrechners zugreifen. Nach
+der Bereitstellung reicht der Link zur Leseransicht. Es gibt keinen API-Key pro
+Leser und keine zusätzliche Gemini-Sitzung pro Handy.
+
+Dieser Pilot ist **kein mehrinstanzfähiger Dienst**. SQLite, Anmeldungen und
+Senderreservierung setzen einen einzigen langlebigen Prozess voraus. Nicht auf
+mehrere Replikate verteilen und nicht mit flüchtigem Cloud-Run-Dateisystem
+betreiben. Für später sind eine gemeinsame Datenbank, verteilte Sendesperre und
+Pub/Sub erforderlich.
+
+Eine exklusive SQLite-Sperre verhindert, dass ein zweiter Prozess dieselbe
+Datenbank gleichzeitig öffnet. Zur Sicherung oder externen Auswertung die App
+zuerst anhalten; die Sperre wird beim Schließen beziehungsweise Prozessende frei.
+
+Die Datenbank enthält interne arabische Texte, deutsche Fassungen und
+Moderationshistorie. Zugriff und Sicherungen auf das Betriebsteam begrenzen.
+Aufbewahrungsfrist und Löschverfahren sind vor echtem Seminarbetrieb festzulegen;
+eine automatische Löschung ist noch nicht implementiert. Keine `.env`-Dateien
+oder Datenbankinhalte veröffentlichen. Bei einer Kopie der laufenden SQLite-Datei
+auch WAL berücksichtigen oder die App für die Sicherung sauber anhalten.
+
+## Grenzen dieser Version
+
+- Zehn Minuten Abschnittslimit als Pilot-Voreinstellung (`MAX_SECTION_SECONDS`).
+  Danach kontrolliert einen neuen Abschnitt starten; es gibt keinen nahtlosen
+  automatischen Sitzungswechsel.
+- `goAway`, Audioausfall, Rückstau oder Verbindungsverlust unterbrechen sichtbar.
+- Noch keine realen Gemini-Qualitätsmessungen, iOS-/Android-Saalprobe oder
+  75-Minuten-Dauerprüfung. Ein lokaler Test mit 50 Verbindungen ersetzt diese nicht.
+- Keine Tonausgabe für Leser, keine automatische Bedeutungsprüfung und keine
+  automatische Quellenrecherche. Siehe `pilot/future-agents.mjs`.
