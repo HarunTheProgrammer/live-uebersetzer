@@ -1,0 +1,158 @@
+'use client';
+/* Full document navigation is intentional: microphone Permissions-Policy differs by route. */
+/* eslint-disable @next/next/no-html-link-for-pages */
+
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {PilotAudio, type Binding} from '@/lib/pilot-audio';
+import styles from './Pilot.module.css';
+
+type Role='reader'|'moderator'|'director';
+type Line={id:string;number:number;version:number;de:string;status:'live'|'held'|'corrected';correction:null|{reason:string;time:string;revision:number}};
+type Snapshot={sessionId:string;sectionId:string|null;section:number;revision:number;mode:'live'|'pause'|'german'|'stopped';transport:'idle'|'connecting'|'ready'|'draining'|'error';notice:string;engine:'demo'|'gemini';lines:Line[];arabic?:{id:string;text:string;at:string}[];usage?:{totalTokenCount:number|null}|null};
+const titles={reader:'Live mitlesen',moderator:'Aufsicht',director:'Regie'};
+const modes={live:'Live',pause:'Pause',german:'Übersetzung im Saal / Fragerunde',stopped:'Anzeige gestoppt'};
+
+export default function Pilot({role}:{role:Role}) {
+  const [authorized,setAuthorized]=useState(false);
+  const [checked,setChecked]=useState(false);
+  const [password,setPassword]=useState('');
+  const [engine,setEngine]=useState<'demo'|'gemini'>('demo');
+  const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
+  const [error,setError]=useState('');
+  const [connection,setConnection]=useState('Verbindung wird aufgebaut …');
+  const [busy,setBusy]=useState(false);
+  const [dark,setDark]=useState(false);
+  const [font,setFont]=useState(22);
+  const [follow,setFollow]=useState(true);
+  const [devices,setDevices]=useState<MediaDeviceInfo[]>([]);
+  const [device,setDevice]=useState('');
+  const [channel,setChannel]=useState(0);
+  const [audioInfo,setAudioInfo]=useState('Noch kein Eingang geöffnet.');
+  const [level,setLevel]=useState(0);
+  const [draft,setDraft]=useState<{line:Line;de:string;reason:string}|null>(null);
+  const audio=useRef<PilotAudio|null>(null);
+  const tail=useRef<HTMLDivElement>(null);
+  const newest=useRef<Snapshot|null>(null);
+
+  const request=useCallback(async(path:string,data?:unknown)=>{
+    const response=await fetch(path,{method:data===undefined?'GET':'POST',cache:'no-store',headers:{'Content-Type':'application/json','X-Pilot-Role':role},...(data===undefined?{}:{body:JSON.stringify(data)})});
+    const result=await response.json();
+    if(!response.ok){if(response.status===401){setAuthorized(false);setSnapshot(null);}throw new Error(result.error||'Anfrage fehlgeschlagen.');}
+    return result;
+  },[role]);
+
+  useEffect(()=>{
+    let active=true;
+    fetch('/auth/me',{cache:'no-store',headers:{'X-Pilot-Role':role}}).then(response=>response.ok?response.json():Promise.reject()).then(data=>{if(active){setAuthorized(data.role===role);setEngine(data.engine);}}).catch(()=>{}).finally(()=>{if(active)setChecked(true);});
+    return()=>{active=false;};
+  },[request,role]);
+
+  useEffect(()=>{
+    if(!authorized)return;
+    let source:EventSource|null=null;let last=Date.now();let generation=0;let disposed=false;let reconnect:ReturnType<typeof setTimeout>|undefined;
+    const clear=(message:string)=>{setSnapshot(null);setConnection(message);};
+    const close=()=>{generation++;source?.close();source=null;clearTimeout(reconnect);};
+    const open=()=>{
+      if(disposed)return;
+      close();clear('Verbindung wird aufgebaut …');
+      if(document.hidden)return;
+      last=Date.now();const own=generation;source=new EventSource(`/events?role=${role}`);
+      source.addEventListener('snapshot',(event)=>{
+        if(own!==generation||document.hidden)return;
+        try{
+          const next:Snapshot=JSON.parse((event as MessageEvent).data);const previous=newest.current;
+          if(previous?.sessionId===next.sessionId&&next.revision<previous.revision)return;
+          newest.current=next;last=Date.now();setSnapshot(next);setConnection('Verbunden');
+        }catch{clear('Anzeige kann nicht aktualisiert werden.');}
+      });
+      source.onerror=()=>{
+        if(own!==generation)return;
+        close();clear('Verbindung unterbrochen. Text ausgeblendet.');
+        const closedGeneration=generation;
+        request('/auth/me').then(()=>{if(!disposed&&closedGeneration===generation)reconnect=setTimeout(open,1500);}).catch(()=>{});
+      };
+    };
+    const visibility=()=>{if(document.hidden){close();clear('Anzeige pausiert im Hintergrund.');}else open();};
+    const pagehide=()=>{close();clear('Verbindung unterbrochen.');audio.current?.close();};
+    const timer=setInterval(()=>{if(source&&Date.now()-last>30000){close();clear('Keine aktuellen Daten. Text ausgeblendet.');reconnect=setTimeout(open,1500);}},1000);
+    document.addEventListener('visibilitychange',visibility);window.addEventListener('pagehide',pagehide);window.addEventListener('pageshow',open);open();
+    return()=>{disposed=true;close();clearInterval(timer);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pagehide);window.removeEventListener('pageshow',open);};
+  },[authorized,request,role]);
+
+  useEffect(()=>()=>audio.current?.close(),[]);
+  useEffect(()=>{if(follow)tail.current?.scrollIntoView({block:'end'});},[snapshot?.revision,follow]);
+  useEffect(()=>{
+    if(snapshot&&snapshot.mode!=='live')audio.current?.pause();
+    if(snapshot&&(snapshot.mode==='stopped'||snapshot.transport==='error'||snapshot.transport==='idle')){audio.current?.close();audio.current=null;}
+  },[snapshot]);
+
+  async function run(action:()=>Promise<void>){setBusy(true);setError('');try{await action();}catch(e){setError(e instanceof Error?e.message:'Aktion fehlgeschlagen.');}finally{setBusy(false);}}
+  async function login(){await run(async()=>{const result=await request('/auth/login',{role,password});setPassword('');setEngine(result.engine);setAuthorized(true);});}
+  async function session(type:string){
+    if(!snapshot)return;
+    await run(async()=>{
+      const starting=['start','restart'].includes(type);
+      if(starting){audio.current?.close();audio.current=null;}
+      else audio.current?.pause();
+      let prepared:PilotAudio|null=null;
+      try{
+        if(starting&&engine==='gemini'){
+          prepared=new PilotAudio();audio.current=prepared;
+          const info=await prepared.prepare(device,channel,setLevel,()=>setError('Audioeingang unterbrochen. Bitte neu starten.'));setAudioInfo(info);
+        }
+        const result:Binding=await request('/session/actions',{type,actionId:crypto.randomUUID(),sessionId:snapshot.sessionId,sectionId:snapshot.sectionId});
+        if(prepared)await prepared.connect(result,()=>setError('Tonverbindung beendet. Status der Regie prüfen.'));
+      }catch(e){prepared?.close();throw e;}
+    });
+  }
+  async function lineAction(line:Line,type:string,de?:string,reason?:string){
+    if(!snapshot)return;
+    await run(async()=>{
+      await request(`/lines/${line.id}/actions`,{type,actionId:crypto.randomUUID(),sessionId:snapshot.sessionId,sectionId:snapshot.sectionId,expectedVersion:line.version,...(de===undefined?{}:{de,reason})});
+      if(type==='correct')setDraft(null);
+    });
+  }
+  async function listDevices(){await run(async()=>{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});stream.getTracks().forEach(t=>t.stop());
+    setDevices((await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'));
+  });}
+  const showText=snapshot&&snapshot.mode!=='stopped'&&!['error','connecting'].includes(snapshot.transport);
+  const correction=showText?[...snapshot.lines].filter(l=>l.correction&&l.status!=='held').sort((a,b)=>b.correction!.revision-a.correction!.revision)[0]:undefined;
+  const jump=(id:string)=>{setFollow(false);document.getElementById(`line-${id}`)?.scrollIntoView({block:'center',behavior:'smooth'});};
+
+  return <main className={`${styles.shell} ${dark?styles.dark:''}`}>
+    <header className={styles.header}><a className={styles.brand} href="/">HEIDELBERG <span>Live Übersetzer</span></a><span className={styles.role}>{titles[role]}</span></header>
+    <div className={styles.content}>
+      <div className={styles.intro}><span className={styles.eyebrow}>Arabisch → Deutsch · Text-Pilot</span><h1>{role==='reader'?'Dem Vortrag folgen.':titles[role]==='Regie'?'Die Übertragung steuern.':'Gemeinsam auf Bedeutung achten.'}</h1><p>{role==='reader'?'Die vorläufige Übersetzung erscheint hier. Die Aufsicht kann einzelne Aussagen sperren und berichtigen.':role==='moderator'?'Arabisches Transkript und deutsche Zeilen sind zeitlich getrennt. Prüfe den Zusammenhang, bevor du eingreifst.':'Ein gemeinsamer Übersetzungsstrom für alle Zuhörer. Starte jeden Vortragsteil bewusst als neuen Abschnitt.'}</p></div>
+      {!checked?<div className={styles.panel}>Zugang wird geprüft …</div>:!authorized?<form className={styles.login} onSubmit={e=>{e.preventDefault();void login();}}>
+        <h2>{role==='reader'?'Mit Zugangscode teilnehmen':`${titles[role]} anmelden`}</h2><label htmlFor="password">{role==='reader'?'Lesecode':'Rollencode'}</label><input id="password" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required minLength={12}/><button disabled={busy}>{busy?'Anmelden …':'Zugang öffnen'}</button><p>Den passenden Code erhältst du vom Veranstalter.</p>
+      </form>:<>
+        {engine==='demo'&&<div className={styles.demo}>DEMO · Beispielsätze zum Testen der Bedienung. Keine Live-Übersetzung.</div>}
+        <section className={styles.status} aria-live="polite"><span className={`${styles.dot} ${snapshot?.mode==='live'&&snapshot.transport==='ready'?styles.live:''}`}/><div><strong>{snapshot?modes[snapshot.mode]:connection}</strong><p>{snapshot?`${snapshot.notice}${snapshot.transport==='draining'?' · Letzte Antworten werden abgeschlossen.':''}`:'Der Text erscheint erst nach einem aktuellen Serverstand.'}</p></div><span className={styles.section}>Abschnitt {snapshot?.section||'–'}</span></section>
+        {role==='director'&&<section className={styles.panel}>
+          {engine==='gemini'&&<><h2>Audioeingang</h2><div className={styles.controls}><button className={styles.secondary} disabled={busy||snapshot?.mode==='live'} onClick={()=>void listDevices()}>Eingänge anzeigen</button><label>Gerät<select value={device} disabled={snapshot?.mode==='live'} onChange={e=>setDevice(e.target.value)}><option value="">Systemstandard (bewusst verwenden)</option>{devices.map(d=><option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}</select></label><label>Kanal<select value={channel} disabled={snapshot?.mode==='live'} onChange={e=>setChannel(Number(e.target.value))}><option value={0}>1 / Links</option><option value={1}>2 / Rechts</option></select></label></div><p>{audioInfo}</p><label>Pegel <meter min={0} max={1} value={level}/></label></>}
+          <div className={styles.controls}><button disabled={busy||!snapshot||snapshot.mode==='live'||snapshot.transport==='draining'} onClick={()=>void session(snapshot?.mode==='stopped'?'restart':'start')}>{snapshot?.mode==='stopped'?'Ausdrücklich neu starten':'Neuen Abschnitt starten'}</button><button className={styles.secondary} disabled={busy||!snapshot||snapshot.mode==='stopped'} onClick={()=>void session('pause')}>Pause</button><button className={styles.secondary} disabled={busy||!snapshot||snapshot.mode==='stopped'} onClick={()=>void session('german')}>Deutsch / Fragerunde</button>{engine==='demo'&&<button className={styles.secondary} disabled={busy||snapshot?.mode!=='live'} onClick={()=>void run(async()=>{await request('/demo/next',{});})}>Demo-Satz senden</button>}</div>
+          <p>Neuer Abschnitt leert die aktuelle Leseransicht. Pause und Fragerunde behalten die bestätigten Zeilen.</p>
+        </section>}
+        {role!=='reader'&&<button className={styles.stop} disabled={busy||!snapshot||snapshot.mode==='stopped'} onClick={()=>void session('stop')}>Anzeige sofort stoppen</button>}
+        {role==='reader'&&<div className={styles.toolbar}><div className={styles.controls}><button className={styles.secondary} aria-label="Schrift verkleinern" onClick={()=>setFont(x=>Math.max(18,x-2))}>A−</button><button className={styles.secondary} aria-label="Schrift vergrößern" onClick={()=>setFont(x=>Math.min(36,x+2))}>A+</button><button className={styles.secondary} onClick={()=>setDark(x=>!x)}>{dark?'Helle Ansicht':'Dunkle Ansicht'}</button><label><input type="checkbox" checked={follow} onChange={e=>setFollow(e.target.checked)}/> Automatisch folgen</label></div>{correction&&<button className={styles.correctionLink} onClick={()=>jump(correction.id)}>Berichtigung in Zeile {correction.number} ansehen ↗</button>}</div>}
+        <div className={role==='moderator'?styles.columns:undefined}>
+          <section aria-label="Deutscher Lesetext" className={styles.transcript} style={{fontSize:role==='reader'?font:20}} onWheel={()=>setFollow(false)} onTouchMove={()=>setFollow(false)}>
+            {showText&&snapshot.lines.length?snapshot.lines.map(line=><article id={`line-${line.id}`} key={line.id} className={`${styles.line} ${line.status==='held'?styles.held:''} ${line.status==='corrected'?styles.corrected:''}`}>
+              <div className={styles.lineMeta}><span>ZEILE {line.number}</span><span>{line.status==='held'?'Wird geprüft':line.status==='corrected'?'Berichtigt':'Vorläufig'}</span></div>
+              <p>{line.de}</p>{line.correction&&line.status!=='held'&&<small>Berichtigung · {new Date(line.correction.time).toLocaleTimeString('de-DE',{timeZone:'Europe/Berlin'})} · {line.correction.reason}</small>}
+              {role==='moderator'&&<div className={styles.controls}><button className={styles.secondary} disabled={busy} onClick={()=>void lineAction(line,line.status==='held'?'release':'hold')}>{line.status==='held'?'Freigeben':'Sperren'}</button><button className={styles.secondary} disabled={busy} onClick={()=>{setDraft({line,de:line.de,reason:''});setFollow(false);}}>Berichtigen</button><small>Version {line.version}</small></div>}
+              {draft?.line.id===line.id&&role==='moderator'&&<form className={styles.edit} onSubmit={e=>{e.preventDefault();void lineAction(draft.line,'correct',draft.de,draft.reason);}}><label>Berichtigter deutscher Text<textarea value={draft.de} maxLength={700} required onChange={e=>setDraft({...draft,de:e.target.value})}/></label><label>Kurzer Grund (auch für Leser sichtbar)<input value={draft.reason} maxLength={140} required onChange={e=>setDraft({...draft,reason:e.target.value})}/></label>{draft.line.version!==line.version&&<p>Zeile inzwischen geändert. Dein Entwurf bleibt erhalten. <button type="button" className={styles.secondary} onClick={()=>setDraft({...draft,line})}>Aktuelle Version übernehmen</button></p>}<div className={styles.controls}><button disabled={busy||draft.line.version!==line.version}>Berichtigung veröffentlichen</button><button type="button" className={styles.secondary} onClick={()=>setDraft(null)}>Abbrechen</button></div></form>}
+            </article>):<div className={styles.empty}><span>↳</span><h2>{!snapshot?'Warte auf Verbindung':snapshot.mode==='stopped'?'Die Anzeige wurde gestoppt':snapshot.transport==='error'?'Übertragung unterbrochen':'Bereit zum Mitlesen'}</h2><p>{snapshot?.mode==='stopped'?'Nur die Regie kann einen neuen Abschnitt freigeben.':!showText?'Die Anzeige bleibt bis zur sicheren Fortsetzung leer.':'Sobald der erste Satz vorliegt, erscheint er hier.'}</p></div>}
+            <div ref={tail}/>
+          </section>
+          {role==='moderator'&&<aside className={styles.arabic}><h2>Arabisches Transkript</h2><p>Separater Zeitverlauf, keine feste Zuordnung zu deutschen Zeilen.</p>{showText&&snapshot.arabic?.map(a=><div key={a.id}><small>{new Date(a.at).toLocaleTimeString('de-DE',{timeZone:'Europe/Berlin'})}</small><p lang="ar" dir="rtl">{a.text}</p></div>)}</aside>}
+        </div>
+        {!follow&&role==='reader'&&<button className={styles.toLive} onClick={()=>setFollow(true)}>Zum Live-Text ↓</button>}
+        <footer className={styles.footer}><span>Vorläufige Übersetzung · Kein geprüftes Wortprotokoll</span><button className={styles.secondary} onClick={()=>void run(async()=>{await request('/auth/logout',{});audio.current?.close();setAuthorized(false);setSnapshot(null);})}>Abmelden</button></footer>
+      </>}
+      {error&&<div role="alert" className={styles.error}>{error}<button aria-label="Meldung schließen" onClick={()=>setError('')}>×</button></div>}
+      <nav className={styles.nav}><a href="/">Mitlesen</a><a href="/mod">Aufsicht</a><a href="/admin">Regie</a></nav>
+    </div>
+  </main>;
+}
