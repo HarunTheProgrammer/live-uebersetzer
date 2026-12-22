@@ -55,6 +55,32 @@ test('pause drains only the current stream; a second sender cannot start',()=>{
     assert.equal(s.get().section,2);assert.deepEqual(s.snapshot('reader','demo').lines,[]);
   }finally{s.close();}
 });
+test('pause and German mode preserve a failed queue and permit retry; stop still wins',()=>{
+  const s=new Store(':memory:');try{
+    const {streamId}=start(s);
+    s.pipelineJournal(streamId,s.get().sectionId).create({sequence:1,status:'queued',pcm:Buffer.alloc(640)});
+    s.finishStream(streamId,{pipeline:'transcribe',reason:'error',queued:1},'Verarbeitungsrückstau.');
+    const notice=s.get().notice;
+    for(const type of ['pause','german']){
+      s.action('director','d',action(s,type));assert.equal(s.get().transport,'error');assert.equal(s.get().notice,notice);
+    }
+    const retry=s.action('director','d',action(s,'retry'));assert.ok(retry.streamId);assert.equal(s.get().transport,'draining');
+    s.action('director','d',action(s,'stop'));assert.equal(s.get().mode,'stopped');assert.equal(s.get().transport,'idle');
+  }finally{s.close();}
+});
+
+test('restart restores a failed queue hidden by Pause in an older version',()=>{
+  const folder=mkdtempSync(join(tmpdir(),'pilot-hidden-queue-'));const path=join(folder,'test.sqlite');let s=new Store(path);
+  try{
+    const {streamId}=start(s);
+    s.pipelineJournal(streamId,s.get().sectionId).create({sequence:1,status:'queued',pcm:Buffer.alloc(640)});
+    s.finishStream(streamId,{pipeline:'transcribe',reason:'error',queued:1},'Verarbeitungsrückstau.');
+    const state=s.get();state.transport='idle';state.notice='Pause';s.save(state);s.close();s=new Store(path);
+    assert.equal(s.get().transport,'error');assert.match(s.get().notice,/erneut verarbeiten/);
+    assert.ok(s.action('director','d',action(s,'retry')).streamId);
+  }finally{s.close();rmSync(folder,{recursive:true,force:true});}
+});
+
 test('held state and corrections survive process restart; sending lease does not',()=>{
   const folder=mkdtempSync(join(tmpdir(),'pilot-store-'));const path=join(folder,'test.sqlite');let s=new Store(path);
   try{

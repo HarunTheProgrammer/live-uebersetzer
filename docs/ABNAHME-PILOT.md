@@ -4,13 +4,15 @@ Stand: 22. Dezember 2026. **Technische Demo, noch keine Freigabe für Teilnehmer
 
 ## Durchgeführte Prüfungen
 
-- 40 automatisierte Tests für Rollen, Versionen, doppelte Befehle, Sperren,
+- 42 automatisierte Tests für Rollen, Versionen, doppelte Befehle, Sperren,
   Wiederfreigabe der letzten Berichtigung, Stopp, späte Pakete, Prozessneustart,
   Transaktionsfehler, exklusive Datenbanknutzung, PCM-Format und Gemini-Nachrichtenverarbeitung mit Testsocket.
 - Acht neue Fälle für überlappende Audiofenster, Wortzeitstempel und echte
   Wiederholungen, Quelltext-Abgleich, letzten Teilblock, Speicherung vor der
   Übersetzung, Wiederholung ohne doppelte Transkription, Satzrest beim Abschluss,
   verworfene späte Antworten nach Stopp und Sicherung bei Verbindungsabbruch.
+- Pause und Fragerunde erhalten einen vorhandenen Fehlerstatus samt Wiederholungsmöglichkeit.
+  Beim Neustart wird eine durch die frühere Pause-Logik verdeckte Fehlerwarteschlange wieder sichtbar.
 - Zusätzliche Abschlussfälle: verspätete Sätze nach mehr als fünf Sekunden,
   verlängerter Nachlauf bei weiterer Ausgabe, 45-Sekunden-Grenze, letzte kurze
   Audioblöcke, gesperrte Resttexte, Satzende vor Anführungszeichen und Diagnosewerte.
@@ -67,6 +69,22 @@ Die längere Probe prüft insbesondere Satzreste über Fenstergrenzen sowie echt
 Wiederholungen. Sie ersetzt keinen zusammenhängenden Vortrag mit wechselndem Inhalt.
 Eine frische Mikrofonprobe und der Fünf-Minuten-Test stehen weiterhin aus.
 Rohaufnahme und Ergebnisdateien bleiben lokal unter den ignorierten Datenpfaden.
+
+## Folgeprobe: Rückstau bei laufendem Server
+
+Im anschließend vom Nutzer gestarteten Server erreichte Abschnitt 5 rund 52,1
+Sekunden Audio. Der erste Auftrag benötigte 824 ms für Arabisch, aber 10.604 ms
+für Deutsch; der zweite benötigte 633 ms für Arabisch und befand sich beim Abbruch
+noch in der Übersetzung. Acht Aufträge waren offen. Die Webanwendung blieb erreichbar.
+Der gespeicherte Zustand und die Rückstauregel zeigen eine Überlastunterbrechung
+der seriellen Pipeline, keinen belegten Prozessabsturz. Die Meldung „Abschnitt 3 ·
+Server neu gestartet“ gehört dagegen zum älteren Ausfall der verwalteten Testinstanz.
+
+Ein anschließender Pause-Befehl überschrieb bisher den Fehlerstatus und versteckte
+den Wiederholen-Knopf. Dieser Fehler ist korrigiert und durch zwei Regressionstests
+abgedeckt. Die Durchsatzgrenze bleibt offen: Ein anderer ASR-Anbieter allein behebt
+die blockierende Textübersetzung nicht. ASR und Übersetzung sollten getrennte
+Warteschlangen erhalten; Übersetzungsdurchsatz und Rückstau müssen erneut gemessen werden.
 
 ## Früherer Live-Adapter: Vergleich mit 0 und +12 dB am 22. Dezember 2026
 

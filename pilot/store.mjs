@@ -26,6 +26,10 @@ export class Store {
       state.streamId = null; state.transport = 'error'; state.mode = 'pause';
       state.notice = 'Server neu gestartet. Regie muss die Übertragung neu beginnen.';
       state.revision++; this.save(state);
+    }else if(state.mode!=='stopped'&&state.transport==='idle'&&state.diagnostics?.pipeline==='transcribe'&&state.diagnostics.reason==='error'&&this.pipelineJobs(state.sectionId).some(job=>job.status!=='done')){
+      // Older versions allowed Pause to hide a failed queue and its retry button.
+      state.transport='error';state.notice='Verarbeitung unterbrochen. Gespeicherte Audioaufträge erneut verarbeiten.';
+      state.revision++;this.save(state);
     }
   }
   get() { return JSON.parse(this.db.prepare('SELECT body FROM state WHERE id=1').get().body); }
@@ -75,12 +79,13 @@ export class Store {
           s.section++;s.sectionId=randomUUID();s.streamId=randomUUID();s.mode='live';s.transport='connecting';s.notice='Tonverbindung wird aufgebaut.';
           s.diagnostics=null;s.usage=null;
         }else{
-          s.mode=a.type==='stop'?'stopped':a.type;s.transport=s.streamId&&a.type!=='stop'?'draining':'idle';
+          const preserveError=a.type!=='stop'&&!s.streamId&&s.transport==='error';
+          s.mode=a.type==='stop'?'stopped':a.type;s.transport=preserveError?'error':s.streamId&&a.type!=='stop'?'draining':'idle';
           if(a.type==='stop'){
             if(s.streamId&&s.diagnostics)this.preserveRemainders(s,{...s.diagnostics,reason:'stopped',closedAt:new Date().toISOString()});
             s.streamId=null;
           }
-          s.notice={pause:'Pause',german:'Übersetzung im Saal oder Fragerunde',stop:'Anzeige gestoppt'}[a.type];
+          if(!preserveError)s.notice={pause:'Pause',german:'Übersetzung im Saal oder Fragerunde',stop:'Anzeige gestoppt'}[a.type];
         }
       }
       s.revision++;this.save(s);
