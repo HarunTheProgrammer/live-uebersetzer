@@ -9,13 +9,14 @@ export class PilotAudio {
   private pausing = false;
   private readyTimer?: ReturnType<typeof setTimeout>;
   private flushResult?: (confirmed:boolean)=>void;
-  async prepare(deviceId:string, channel:number, level:(value:number)=>void, ended:()=>void) {
+  async prepare(deviceId:string, channel:number, level:(value:number)=>void, ended:()=>void, sample?:(bytes:ArrayBuffer)=>void) {
     if(!navigator.mediaDevices?.getUserMedia) throw new Error('Mikrofon benötigt HTTPS oder localhost.');
     try {
       this.stream=await navigator.mediaDevices.getUserMedia({video:false,audio:{
         ...(deviceId?{deviceId:{exact:deviceId}}:{}), channelCount:{ideal:2},
         echoCancellation:false,noiseSuppression:false,autoGainControl:false,
       }});
+      if(this.closing)throw new Error('Audioeingang wurde geschlossen.');
       const track=this.stream.getAudioTracks()[0]; const settings=track.getSettings();
       if(channel>0&&(!settings.channelCount||settings.channelCount<=channel))throw new Error('Der ausgewählte Kanal ist auf diesem Gerät nicht verfügbar.');
       track.onended=()=>{if(!this.closing){this.close();ended();}};
@@ -34,13 +35,15 @@ export class PilotAudio {
           else this.flushResult?.(false);
           return;
         }
-        level(data.level);
+        if(this.closing)return;
+        level(data.level);sample?.(data.bytes);
         if(!this.sending||this.socket?.readyState!==WebSocket.OPEN)return;
         if(this.socket.bufferedAmount>32000){this.close();ended();return;}
         this.socket.send(data.bytes);
       };
       await this.context.resume();
-      return `${track.label} · Eingang ${settings.sampleRate||'?'} Hz / ${settings.channelCount||'?'} Kanal/Kanäle · Kanal ${channel+1} → PCM16, 16 kHz, Mono`;
+      const state=(value:boolean|undefined)=>value===undefined?'nicht gemeldet':value?'an':'aus';
+      return `${track.label} · Eingang ${settings.sampleRate||'?'} Hz / ${settings.channelCount||'?'} Kanal/Kanäle · Kanal ${channel+1} → PCM16, 16 kHz, Mono · Browserfilter: Echo ${state(settings.echoCancellation)}, Rauschen ${state(settings.noiseSuppression)}, automatische Verstärkung ${state(settings.autoGainControl)}`;
     }catch(error){this.close();throw error;}
   }
   connect(binding:Binding, disconnected:()=>void) {

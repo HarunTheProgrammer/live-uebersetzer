@@ -4,12 +4,15 @@ Stand: 21. Dezember 2026. **Technische Demo, noch keine Freigabe für Teilnehmer
 
 ## Durchgeführte Prüfungen
 
-- 23 automatisierte Tests für Rollen, Versionen, doppelte Befehle, Sperren,
+- 28 automatisierte Tests für Rollen, Versionen, doppelte Befehle, Sperren,
   Wiederfreigabe der letzten Berichtigung, Stopp, späte Pakete, Prozessneustart,
   Transaktionsfehler, exklusive Datenbanknutzung, PCM-Format und Gemini-Nachrichtenverarbeitung mit Testsocket.
 - Zusätzliche Abschlussfälle: verspätete Sätze nach mehr als fünf Sekunden,
   verlängerter Nachlauf bei weiterer Ausgabe, 45-Sekunden-Grenze, letzte kurze
   Audioblöcke, gesperrte Resttexte, Satzende vor Anführungszeichen und Diagnosewerte.
+- Lokaler Mikrofontest: unveränderte PCM-Samples im WAV-Format, acht Sekunden
+  ohne Backend-Verbindung, Abbruch, ausstehende Berechtigung und Audioausfall.
+  Die tatsächliche Razer-Aufnahmequalität muss anschließend durch Anhören geprüft werden.
 - Produktionsbuild mit Webpack und TypeScript-Prüfung.
 - ESLint für den neuen Pilot-Code ohne Befund. Der ungenutzte Upstream-Code
   enthält weiterhin ältere Lint-Befunde; er wurde nicht pauschal umgeschrieben.

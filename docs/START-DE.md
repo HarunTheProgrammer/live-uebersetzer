@@ -69,6 +69,17 @@ dem Browser. Ein explizit gewähltes, fehlendes Gerät wird nicht still ersetzt.
 Der Browser resampelt zum Audiokontext, ein AudioWorklet sendet 100-ms-Blöcke als
 PCM16 Little Endian, mono, 16 kHz. Rohes Audio wird nicht gespeichert.
 
+Vor einer Live-Probe lässt sich der gewählte Eingang mit **Mikrofon testen (8 s)**
+prüfen. Sobald „Jetzt sprechen“ erscheint, einen kurzen arabischen Ausschnitt
+sprechen und anschließend die Aufnahme anhören. Der Test verwendet dieselben
+PCM-Samples wie der Live-Audioweg, öffnet aber keine Verbindung zu Gemini. Die
+Aufnahme bleibt nur im Tab bis zum nächsten Test oder Neuladen. Angezeigt werden
+der tatsächlich geöffnete Eingang, die vom Browser gemeldeten Filter sowie Pegel
+und Samples nahe Vollaussteuerung. Zusätzliche Razer-/Windows-Treiberfilter sind
+damit nicht überprüft. Gute Pegelwerte allein garantieren keine verständliche
+Aufnahme. Bei fehlenden Wörtern zunächst den Audioeingang prüfen; bei klarer
+Aufnahme anschließend Übertragung und Modell mit demselben Ausschnitt vergleichen.
+
 Der Server startet genau eine Gemini-Verbindung pro Abschnitt, unabhängig von
 der Leserzahl. Die Modellkonfiguration nutzt eine feste Stimme und
 `echoTargetLanguage: false`. Das Modell arbeitet im AUDIO-Modus; erzeugtes Audio
