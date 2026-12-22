@@ -39,7 +39,7 @@ export class Store {
     const s = this.get();
     const lines = s.mode === 'stopped'||(role==='reader'&&['connecting','error'].includes(s.transport)) ? [] : s.lines.filter(l=>l.sectionId===s.sectionId);
     const base = {sessionId:s.sessionId,sectionId:s.sectionId,section:s.section,revision:s.revision,mode:s.mode,transport:s.transport,notice:s.notice,engine};
-    if (role === 'reader') return {...base,lines:lines.map(l=>({id:l.id,number:l.number,version:l.version,status:l.status,at:l.at,de:l.status==='held'?'Wird geprüft':l.de,correction:l.status==='held'?null:l.correction,quran:l.status==='held'?null:l.quran??null}))};
+    if (role === 'reader') return {...base,lines:lines.map(l=>({id:l.id,number:l.number,version:l.version,status:l.status,at:l.at,de:l.status==='held'?'Wird geprüft':l.de,correction:l.status==='held'?null:l.correction,quran:l.status==='held'?null:l.quran??null,sourceLanguage:l.status==='held'?null:l.sourceLanguage??null,outputKind:l.status==='held'?null:l.outputKind??null}))};
     return {...base,streamId:s.streamId,lines,arabic:s.arabic.filter(a=>a.sectionId===s.sectionId),usage:s.usage,diagnostics:s.diagnostics??null,reports:(s.reports||[]).filter(r=>r.sectionId!==s.sectionId).slice(-5)};
   }
   action(role, actor, a, lineId) {
@@ -136,7 +136,7 @@ export class Store {
       if(['transcribe','parallel'].includes(report.pipeline)&&report.reason==='completed')s.notice+=' · Alle Audioaufträge abgeschlossen.';
       if(['transcribe','parallel'].includes(report.pipeline)&&report.reason==='error')s.notice+=' · Aufträge gespeichert; erneute Verarbeitung möglich.';
       if(report.pendingOutput?.trim())s.notice+=' · Deutscher Resttext zur Prüfung gespeichert.';
-      else if(report.pendingInput?.trim())s.notice+=' · Arabischer Resttext intern gespeichert.';
+      else if(report.pendingInput?.trim())s.notice+=' · Rest der Originalmitschrift intern gespeichert.';
       if(report.reason==='timeout')s.notice+=' · Nachlaufgrenze erreicht; weitere Ausgabe nicht ausgeschlossen.';
     });
   }
@@ -155,7 +155,7 @@ export class Store {
           const s=active();
           if(audioJob){
             update({...audioJob,assembled:true,status:'done'});
-            if(audioJob.ar&&!s.arabic.some(a=>a.chunkId===audioJob.id))s.arabic.push({id:randomUUID(),sectionId,chunkId:audioJob.id,chunkNumber:audioJob.sequence,text:audioJob.ar,at:new Date().toISOString()});
+            if(audioJob.ar&&!s.arabic.some(a=>a.chunkId===audioJob.id))s.arabic.push({id:randomUUID(),sectionId,chunkId:audioJob.id,chunkNumber:audioJob.sequence,text:audioJob.ar,segments:audioJob.segments??null,at:new Date().toISOString()});
             this.db.prepare('UPDATE audio_jobs SET audio=NULL WHERE id=? AND section_id=?').run(audioJob.id,sectionId);
           }
           for(const data of works){const job={...data,id:randomUUID(),sectionId};this.db.prepare('INSERT INTO audio_jobs(id,section_id,sequence,body,audio,created_at) VALUES(?,?,?,?,NULL,?)').run(job.id,sectionId,job.sequence,JSON.stringify(job),Date.now());created.push(job);}
@@ -173,7 +173,7 @@ export class Store {
         this.db.prepare('UPDATE audio_jobs SET audio=NULL WHERE id=?').run(job.id);
         if(!s.lines.some(l=>l.chunkId===job.id))for(const item of job.items||[]){
           let text=item.quran?item.de:item.de.trim();while(text){let n=!item.quran&&text.length>650?text.lastIndexOf(' ',650):text.length;if(n<1)n=Math.min(text.length,650);
-            s.lines.push({id:randomUUID(),sectionId,chunkId:job.id,chunkNumber:job.sequence,number:s.lines.filter(l=>l.sectionId===sectionId).length+1,version:1,de:text.slice(0,n),quran:item.quran??null,status:item.complete?'live':'held',incomplete:!item.complete,review:job.review?{verdict:job.review.verdict,reason:job.review.reason,mode:job.review.mode,model:job.review.model}:null,at:new Date().toISOString(),correction:null,edited:false,history:[]});text=text.slice(n).trim();
+            s.lines.push({id:randomUUID(),sectionId,chunkId:job.id,chunkNumber:job.sequence,number:s.lines.filter(l=>l.sectionId===sectionId).length+1,version:1,de:text.slice(0,n),sourceText:item.ar,sourceLanguage:item.sourceLanguage??job.sourceLanguage??'ar',outputKind:item.outputKind??(item.quran?'quotation':'translation'),sourceStart:job.start,sourceEnd:job.start+job.duration,quran:item.quran??null,status:item.complete?'live':'held',incomplete:!item.complete,review:job.review?{verdict:job.review.verdict,reason:job.review.reason,mode:job.review.mode,model:job.review.model}:null,at:new Date().toISOString(),correction:null,edited:false,history:[]});text=text.slice(n).trim();
           }
         }
         s.revision++;this.save(s);

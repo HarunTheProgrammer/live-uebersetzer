@@ -10,7 +10,7 @@ Object.assign(process.env,{
   GEMINI_TRANSCRIBE_MODEL:'gemini-transcribe-1',GEMINI_TRANSLATE_MODEL:'gemini-helium',GEMINI_REVIEW_MODEL:'gemini-helium',
   PILOT_REVIEW:'auto',PILOT_ASR_CONCURRENCY:'2',PILOT_TEXT_CONCURRENCY:'3',PILOT_REQUEST_TIMEOUT_MS:'15000',PILOT_REVIEW_TIMEOUT_MS:'6000'
 });
-console.log('Parallel-Probe: Transcribe 1, Helium-Übersetzung und Helium-Kontextprüfung. Automatische Überarbeitung VOR der ersten Anzeige ist aktiv.');
+console.log('Parallel-Probe: Transcribe 1 erkennt Arabisch und Deutsch. Arabisch wird mit Helium übersetzt und geprüft; deutsche Originalrede bleibt unverändert.');
 console.log('Aufsicht entscheidet über unsichere Stellen. Ziel 20 Sekunden; tatsächliche Laufzeit in der Regie prüfen.');
 console.log('Qurʾān-Datenbank aktiv: Güte bevorzugt, Bubenheim als gekennzeichnete Ersatzquelle.');
 process.argv.push('--production');

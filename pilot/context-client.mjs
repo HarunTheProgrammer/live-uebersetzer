@@ -15,7 +15,7 @@ export function validateReview(payload,source,draft){
 
 export class ContextClient extends GeminiTextClient {
   constructor(options={}){
-    super({translateModel:process.env.GEMINI_TRANSLATE_MODEL||'gemini-helium',...options});
+    super({translateModel:process.env.GEMINI_TRANSLATE_MODEL||'gemini-helium',languageCodes:['ar','de'],...options});
     this.reviewModel=options.reviewModel||process.env.GEMINI_REVIEW_MODEL||'gemini-helium';
   }
   config(model,schema){return {maxOutputTokens:3072,responseMimeType:'application/json',responseSchema:schema,...(model==='gemini-helium'?{thinkingConfig:{thinkingLevel:'MINIMAL'}}:{temperature:0})};}
