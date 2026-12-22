@@ -39,7 +39,7 @@ export class Store {
     const s = this.get();
     const lines = s.mode === 'stopped'||(role==='reader'&&['connecting','error'].includes(s.transport)) ? [] : s.lines.filter(l=>l.sectionId===s.sectionId);
     const base = {sessionId:s.sessionId,sectionId:s.sectionId,section:s.section,revision:s.revision,mode:s.mode,transport:s.transport,notice:s.notice,engine};
-    if (role === 'reader') return {...base,lines:lines.map(l=>({id:l.id,number:l.number,version:l.version,status:l.status,at:l.at,de:l.status==='held'?'Wird geprüft':l.de,correction:l.status==='held'?null:l.correction}))};
+    if (role === 'reader') return {...base,lines:lines.map(l=>({id:l.id,number:l.number,version:l.version,status:l.status,at:l.at,de:l.status==='held'?'Wird geprüft':l.de,correction:l.status==='held'?null:l.correction,quran:l.status==='held'?null:l.quran??null}))};
     return {...base,streamId:s.streamId,lines,arabic:s.arabic.filter(a=>a.sectionId===s.sectionId),usage:s.usage,diagnostics:s.diagnostics??null,reports:(s.reports||[]).filter(r=>r.sectionId!==s.sectionId).slice(-5)};
   }
   action(role, actor, a, lineId) {
@@ -59,7 +59,8 @@ export class Store {
         if(!['hold','release','correct'].includes(a.type)) reject(400,'Unbekannte Zeilenaktion.');
         if(a.type==='correct'){
           if(typeof a.de!=='string'||!a.de.trim()||a.de.length>700||a.de.trim()===l.de||typeof a.reason!=='string'||!a.reason.trim()||a.reason.length>140) reject(422,'Korrektur benötigt geänderten Text (maximal 700 Zeichen) und Grund (maximal 140 Zeichen).');
-          l.history.push({de:l.de,version:l.version,at:new Date().toISOString()});
+          l.history.push({de:l.de,quran:l.quran??null,version:l.version,at:new Date().toISOString()});
+          l.quran=null; // An edited translation is no longer an exact source quotation.
           l.de=a.de.trim(); l.status='corrected';
           l.correction={reason:a.reason.trim(),time:new Date().toISOString(),revision:s.revision+1};
         }else if(a.type==='hold') l.status='held';
@@ -171,8 +172,8 @@ export class Store {
         const s=active();update(job);
         this.db.prepare('UPDATE audio_jobs SET audio=NULL WHERE id=?').run(job.id);
         if(!s.lines.some(l=>l.chunkId===job.id))for(const item of job.items||[]){
-          let text=item.de.trim();while(text){let n=text.length>650?text.lastIndexOf(' ',650):text.length;if(n<1)n=Math.min(text.length,650);
-            s.lines.push({id:randomUUID(),sectionId,chunkId:job.id,chunkNumber:job.sequence,number:s.lines.filter(l=>l.sectionId===sectionId).length+1,version:1,de:text.slice(0,n),status:item.complete?'live':'held',incomplete:!item.complete,review:job.review?{verdict:job.review.verdict,reason:job.review.reason,mode:job.review.mode,model:job.review.model}:null,at:new Date().toISOString(),correction:null,edited:false,history:[]});text=text.slice(n).trim();
+          let text=item.quran?item.de:item.de.trim();while(text){let n=!item.quran&&text.length>650?text.lastIndexOf(' ',650):text.length;if(n<1)n=Math.min(text.length,650);
+            s.lines.push({id:randomUUID(),sectionId,chunkId:job.id,chunkNumber:job.sequence,number:s.lines.filter(l=>l.sectionId===sectionId).length+1,version:1,de:text.slice(0,n),quran:item.quran??null,status:item.complete?'live':'held',incomplete:!item.complete,review:job.review?{verdict:job.review.verdict,reason:job.review.reason,mode:job.review.mode,model:job.review.model}:null,at:new Date().toISOString(),correction:null,edited:false,history:[]});text=text.slice(n).trim();
           }
         }
         s.revision++;this.save(s);

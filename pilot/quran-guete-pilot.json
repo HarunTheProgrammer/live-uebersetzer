@@ -1,0 +1,17 @@
+{
+  "edition": "guete-ev",
+  "version": "2026-12-22-pilot-1",
+  "verses": [
+    {
+      "surah": 112,
+      "ayah": 4,
+      "de": "und es gibt nichts, das Ihm gleicht.“",
+      "status": "verified",
+      "sourceUrl": "https://gueteverein.de/neue-deutsche-quranuebersetzung/",
+      "sourceLocator": "Buchseite 604, Sūrah 112 al-Iḫlāṣ, Listenpunkt 4",
+      "retrievedAt": "2026-12-22",
+      "verifiedBy": "Codex: Verszuordnung und Wortlaut gegen offiziellen HTML-Listenpunkt geprüft",
+      "verifiedAt": "2026-12-22"
+    }
+  ]
+}

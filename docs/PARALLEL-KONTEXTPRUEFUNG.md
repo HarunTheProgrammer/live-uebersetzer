@@ -146,6 +146,11 @@ Werkzeugumgebung erlaubt hier keinen erneuten echten Google-Test.
 
 ## Abnahme
 
+Optionaler lokaler Qurʾān-Zitatweg: [QURAN-DATENBANK.md](QURAN-DATENBANK.md).
+Geprüfte Güte-Quellenzitate werden vor der KI-Übersetzung ausgesondert und nicht
+umgeschrieben. Die Funktion ist standardmäßig aus; der erste deutsche Pilotbestand
+enthält nur 112:4. Vollständige erkannte Verse ohne deutsche Quelle bleiben gehalten.
+
 Automatisierte Tests prüfen Parallelität, Reihenfolge, Wiederanlauf, Satzreste,
 Transaktionsfehler, Zeitlimits, verspätete Antworten und geschützte Leser-Snapshots.
 Ein beschleunigter Dauerlauf mit simulierten Modellzeiten ist kein echter

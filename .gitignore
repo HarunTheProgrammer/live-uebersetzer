@@ -36,6 +36,7 @@ yarn-error.log*
 !.env.example
 !.env.pilot.example
 /data/
+__pycache__/
 
 # vercel
 .vercel

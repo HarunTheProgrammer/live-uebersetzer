@@ -7,12 +7,23 @@ import { Store, PilotError } from './store.mjs';
 import { GeminiStream } from './gemini.mjs';
 import { TranscribePipeline } from './transcribe.mjs';
 import { ParallelPipeline } from './parallel-pipeline.mjs';
+import {ContextClient} from './context-client.mjs';
+import {QuranStore} from './quran-store.mjs';
+import {QuranClient} from './quran-client.mjs';
 try{loadEnvFile('.env.pilot.local');}catch{}
 const production=process.argv.includes('--production');
 const port=Number(process.env.PORT||3000);
 const origin=process.env.PUBLIC_ORIGIN||`http://localhost:${port}`;
 const engine=process.env.PILOT_ENGINE||'demo';
 const pipeline=process.env.GEMINI_PIPELINE||'parallel';
+let quranCatalog=null;
+if(process.env.PILOT_QURAN==='on'){
+  if(pipeline!=='parallel')throw new Error('Die lokale Qurʾān-Zitierung benötigt GEMINI_PIPELINE=parallel.');
+  if(!process.env.PILOT_QURAN_VERSION)throw new Error('PILOT_QURAN_VERSION muss eine geprüfte Datenversion auswählen.');
+  const quran=new QuranStore(process.env.PILOT_QURAN_DB||'data/quran.sqlite',{readOnly:true});
+  try{quranCatalog=quran.catalog(process.env.PILOT_QURAN_VERSION);}finally{quran.close();}
+  console.log(`Qurʾān lokal: ${quranCatalog.verified} geprüfte Güte-Verse, ${quranCatalog.matchable} zitierbare Verse (Version ${quranCatalog.version}).`);
+}
 if(!['parallel','transcribe','legacy-live'].includes(pipeline))throw new Error('GEMINI_PIPELINE muss parallel, transcribe oder legacy-live sein.');
 if(!['demo','gemini'].includes(engine))throw new Error('PILOT_ENGINE muss demo oder gemini sein.');
 const passwords={reader:process.env.READER_CODE,moderator:process.env.MODERATOR_PASSWORD,director:process.env.DIRECTOR_PASSWORD};
@@ -51,7 +62,8 @@ function createAdapter(active,recover=false){
   // Recover an old section with its original algorithm; never reinterpret its ownership.
   const oldSection=recover&&journal.list().some(job=>!job.kind);
   const Adapter=(recover?oldSection:pipeline==='transcribe')?TranscribePipeline:ParallelPipeline;
-  return new Adapter({...callbacks,journal,recover});
+  const client=Adapter===ParallelPipeline&&quranCatalog?new QuranClient(new ContextClient(),quranCatalog):undefined;
+  return new Adapter({...callbacks,journal,recover,...(client?{client}:{})});
 }
 const server=createServer(async(req,res)=>{
   let path;try{path=new URL(req.url,origin).pathname;}catch{return json(res,400,{error:'Ungültige Adresse.'});}

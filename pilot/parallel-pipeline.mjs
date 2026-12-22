@@ -156,6 +156,9 @@ export class ParallelPipeline {
       if(this.config.reviewMode==='auto'&&['pass','rewrite'].includes(job.review.verdict))items=job.review.items;
       if(['uncertain','unavailable'].includes(job.review.verdict))items=items.map(item=>({...item,complete:false}));
     }
+    // Persisted source quotes stay immutable even if a retry uses a different
+    // text client or the local corpus has since been disabled/updated.
+    items=items.map((item,i)=>job.draftItems[i]?.quran||job.draftItems[i]?.quranPending?{...job.draftItems[i],complete:job.draftItems[i].complete&&item.complete}:item);
     Object.assign(job,{items,de:items.map(x=>x.de).join('\n'),status:'ready',error:null});this.journal.update(job);
   }
   fail(error){
