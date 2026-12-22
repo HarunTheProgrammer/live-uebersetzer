@@ -1,3 +1,4 @@
+import {amplifyPcm} from './pilot-pcm';
 export type Binding = {sessionId:string;sectionId:string;streamId:string};
 export class PilotAudio {
   private stream?: MediaStream;
@@ -9,7 +10,8 @@ export class PilotAudio {
   private pausing = false;
   private readyTimer?: ReturnType<typeof setTimeout>;
   private flushResult?: (confirmed:boolean)=>void;
-  async prepare(deviceId:string, channel:number, level:(value:number)=>void, ended:()=>void, sample?:(bytes:ArrayBuffer)=>void) {
+  private replaying=false;
+  async prepare(deviceId:string, channel:number, level:(value:number)=>void, ended:()=>void, sample?:(bytes:ArrayBuffer)=>void, gainDb=0) {
     if(!navigator.mediaDevices?.getUserMedia) throw new Error('Mikrofon benötigt HTTPS oder localhost.');
     try {
       this.stream=await navigator.mediaDevices.getUserMedia({video:false,audio:{
@@ -36,10 +38,11 @@ export class PilotAudio {
           return;
         }
         if(this.closing)return;
-        level(data.level);sample?.(data.bytes);
+        const pcm=amplifyPcm(data.bytes,gainDb);
+        level(pcm.level);sample?.(pcm.bytes);
         if(!this.sending||this.socket?.readyState!==WebSocket.OPEN)return;
         if(this.socket.bufferedAmount>32000){this.close();ended();return;}
-        this.socket.send(data.bytes);
+        this.socket.send(pcm.bytes);
       };
       await this.context.resume();
       const state=(value:boolean|undefined)=>value===undefined?'nicht gemeldet':value?'an':'aus';
@@ -62,14 +65,26 @@ export class PilotAudio {
       ws.onerror=()=>{if(!ready)reject(new Error('Tonverbindung fehlgeschlagen.'));};
     });
   }
+  async play(pcm:ArrayBuffer,progress:(seconds:number)=>void){
+    if(!pcm.byteLength||pcm.byteLength%2||pcm.byteLength>960000)throw new Error('Ungültige Testaufnahme.');
+    this.replaying=true;
+    for(let offset=0;offset<pcm.byteLength;offset+=3200){
+      if(this.closing||!this.sending||this.socket?.readyState!==WebSocket.OPEN)throw new Error('Wiedergabeübertragung beendet.');
+      if(this.socket.bufferedAmount>32000)throw new Error('Audio-Rückstau. Wiedergabe abgebrochen.');
+      const end=Math.min(offset+3200,pcm.byteLength);this.socket.send(pcm.slice(offset,end));progress(end/32000);
+      // Do not catch up with a burst after a slow/background browser interval.
+      await new Promise(resolve=>setTimeout(resolve,(end-offset)/32));
+    }
+  }
   async finishInput():Promise<boolean>{
-    if(!this.sending||this.closing||!this.node)return true;
+    if(!this.sending||this.closing||(!this.node&&!this.replaying))return true;
     this.pausing=true;this.stream?.getTracks().forEach(t=>{t.enabled=false;});
     return new Promise(resolve=>{
       const timer=setTimeout(()=>{this.pause();this.flushResult?.(false);},2500);
       this.flushResult=confirmed=>{clearTimeout(timer);this.flushResult=undefined;resolve(confirmed);};
       // Worklet sends its final short packet, then the WebSocket ordering barrier.
-      this.node!.port.postMessage({type:'flush'});
+      if(this.replaying){this.sending=false;if(this.socket?.readyState===WebSocket.OPEN)this.socket.send(JSON.stringify({type:'flush'}));else this.flushResult?.(false);}
+      else this.node!.port.postMessage({type:'flush'});
     });
   }
   pause(){this.sending=false;this.pausing=true;this.stream?.getTracks().forEach(t=>{t.enabled=false;});}

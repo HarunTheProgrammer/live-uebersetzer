@@ -31,6 +31,7 @@ export default function Pilot({role}:{role:Role}) {
   const [channel,setChannel]=useState(0);
   const [audioInfo,setAudioInfo]=useState('Noch kein Eingang geöffnet.');
   const [level,setLevel]=useState(0);
+  const [gainDb,setGainDb]=useState(12);
   const [draft,setDraft]=useState<{line:Line;de:string;reason:string}|null>(null);
   const audio=useRef<PilotAudio|null>(null);
   const tail=useRef<HTMLDivElement>(null);
@@ -102,11 +103,26 @@ export default function Pilot({role}:{role:Role}) {
       try{
         if(starting&&engine==='gemini'){
           prepared=new PilotAudio();audio.current=prepared;
-          const info=await prepared.prepare(device,channel,setLevel,()=>setError('Audioeingang unterbrochen. Bitte neu starten.'));setAudioInfo(info);
+          const info=await prepared.prepare(device,channel,setLevel,()=>setError('Audioeingang unterbrochen. Bitte neu starten.'),undefined,gainDb);setAudioInfo(`${info} · Verstärkung +${gainDb} dB`);
         }
         const result:Binding=await request('/session/actions',{type,actionId:crypto.randomUUID(),sessionId:snapshot.sessionId,sectionId:snapshot.sectionId});
         if(prepared)await prepared.connect(result,()=>setError('Tonverbindung beendet. Status der Regie prüfen.'));
       }catch(e){prepared?.close();throw e;}
+    });
+  }
+  async function replay(pcm:ArrayBuffer,gain:number){
+    if(!snapshot||snapshot.mode==='live'||snapshot.mode==='stopped'||snapshot.transport==='draining')return;
+    await run(async()=>{
+      audio.current?.close();const player=new PilotAudio();
+      let binding:Binding|undefined;
+      try{
+        binding=await request('/session/actions',{type:'start',actionId:crypto.randomUUID(),sessionId:snapshot.sessionId,sectionId:snapshot.sectionId});
+        audio.current=player;
+        await player.connect(binding!,()=>setError('Übertragung der Aufnahme unterbrochen.'));
+        await player.play(pcm,seconds=>setAudioInfo(`Gespeicherte Aufnahme · +${gain} dB · ${seconds.toFixed(1)} / ${(pcm.byteLength/32000).toFixed(1)} Sekunden gesendet`));
+        if(!await player.finishInput())throw new Error('Letzter Audioblock der Aufnahme wurde nicht bestätigt.');
+        await request('/session/actions',{type:'pause',actionId:crypto.randomUUID(),sessionId:binding!.sessionId,sectionId:binding!.sectionId});
+      }catch(error){player.close();throw error;}
     });
   }
   async function lineAction(line:Line,type:string,de?:string,reason?:string){
@@ -137,7 +153,7 @@ export default function Pilot({role}:{role:Role}) {
           {engine==='gemini'&&<><h2>Audioeingang</h2><div className={styles.controls}><button className={styles.secondary} disabled={busy||snapshot?.mode==='live'} onClick={()=>void listDevices()}>Eingänge anzeigen</button><label>Gerät<select value={device} disabled={busy||snapshot?.mode==='live'} onChange={e=>setDevice(e.target.value)}><option value="">Systemstandard (bewusst verwenden)</option>{devices.map(d=><option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}</select></label><label>Kanal<select value={channel} disabled={busy||snapshot?.mode==='live'} onChange={e=>setChannel(Number(e.target.value))}><option value={0}>1 / Links</option><option value={1}>2 / Rechts</option></select></label></div><p>{audioInfo}</p><label>Pegel <meter min={0} max={1} value={level}/></label></>}
           <div className={styles.controls}><button disabled={busy||!snapshot||snapshot.mode==='live'||snapshot.transport==='draining'} onClick={()=>void session(snapshot?.mode==='stopped'?'restart':'start')}>{snapshot?.mode==='stopped'?'Ausdrücklich neu starten':'Neuen Abschnitt starten'}</button><button className={styles.secondary} disabled={busy||!snapshot||snapshot.mode==='stopped'} onClick={()=>void session('pause')}>Pause</button><button className={styles.secondary} disabled={busy||!snapshot||snapshot.mode==='stopped'} onClick={()=>void session('german')}>Deutsch / Fragerunde</button>{engine==='demo'&&<button className={styles.secondary} disabled={busy||snapshot?.mode!=='live'} onClick={()=>void run(async()=>{await request('/demo/next',{});})}>Demo-Satz senden</button>}</div>
           <p>Neuer Abschnitt leert die aktuelle Leseransicht. Pause und Fragerunde behalten die bestätigten Zeilen.</p>
-          {engine==='gemini'&&<PilotAudioProbe device={device} channel={channel} disabled={busy||!snapshot||snapshot.mode==='live'||snapshot.transport==='draining'} onBusy={setBusy}/>}
+          {engine==='gemini'&&<PilotAudioProbe device={device} channel={channel} disabled={busy||!snapshot||snapshot.mode==='live'||snapshot.mode==='stopped'||snapshot.transport==='draining'} onBusy={setBusy} gainDb={gainDb} onGain={setGainDb} onReplay={replay}/>}
         </section>}
         {role!=='reader'&&<button className={styles.stop} disabled={!snapshot||snapshot.mode==='stopped'} onClick={()=>void session('stop')}>Anzeige sofort stoppen</button>}
         {role!=='reader'&&snapshot&&<PilotDiagnostics report={snapshot.diagnostics||null} reports={snapshot.reports||[]} transport={snapshot.transport}/>}

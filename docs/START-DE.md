@@ -73,12 +73,30 @@ Vor einer Live-Probe lässt sich der gewählte Eingang mit **Mikrofon testen (8 
 prüfen. Sobald „Jetzt sprechen“ erscheint, einen kurzen arabischen Ausschnitt
 sprechen und anschließend die Aufnahme anhören. Der Test verwendet dieselben
 PCM-Samples wie der Live-Audioweg, öffnet aber keine Verbindung zu Gemini. Die
-Aufnahme bleibt nur im Tab bis zum nächsten Test oder Neuladen. Angezeigt werden
+Aufnahme bleibt nur im Tab bis zum nächsten Test oder Neuladen. Über die
+Audiosteuerung kann sie vorher als WAV gespeichert und später mit „Gespeicherte
+Testaufnahme laden“ wieder importiert werden. Angezeigt werden
 der tatsächlich geöffnete Eingang, die vom Browser gemeldeten Filter sowie Pegel
 und Samples nahe Vollaussteuerung. Zusätzliche Razer-/Windows-Treiberfilter sind
 damit nicht überprüft. Gute Pegelwerte allein garantieren keine verständliche
 Aufnahme. Bei fehlenden Wörtern zunächst den Audioeingang prüfen; bei klarer
 Aufnahme anschließend Übertragung und Modell mit demselben Ausschnitt vergleichen.
+
+Die Regie bietet eine Verstärkung von 0, +6, +12 oder +18 dB; voreingestellt sind
++12 dB für den aktuell leisen Razer-Eingang. Vor dem Live-Betrieb den Pegel prüfen:
+Verstärkung erhöht auch Rauschen und kann übersteuern. Eine Testaufnahme wird
+immer vom unveränderten Original aus verstärkt. Vorschau und Gemini-Übertragung
+verwenden dieselben PCM-Samples. Bei durch Verstärkung abgeschnittenen Spitzen
+bleibt der Sendeknopf gesperrt. Live-Ton wird auf den PCM16-Wertebereich begrenzt;
+das verhindert Zahlenüberlauf, aber keine Verzerrung bei zu hoher Verstärkung.
+
+„An Gemini senden“ startet einen neuen Abschnitt, überträgt die gespeicherte
+Aufnahme mit 100-ms-Blöcken in Echtzeit und fordert anschließend Pause samt
+Nachlauf an. Dabei wird kein Mikrofon geöffnet. Für einen Pegelvergleich dieselbe
+Aufnahme zuerst mit 0 dB und anschließend mit +12 dB senden, jeweils bis zum
+Nachlaufende warten und die Ergebnisse vor dem nächsten Abschnitt festhalten.
+Der Vergleich verbraucht Gemini-Audio-Tokens und ersetzt die aktuelle Leseranzeige.
+Importiert werden nur PCM16-WAV-Dateien mit 16 kHz, Mono und maximal 30 Sekunden.
 
 Der Server startet genau eine Gemini-Verbindung pro Abschnitt, unabhängig von
 der Leserzahl. Die Modellkonfiguration nutzt eine feste Stimme und

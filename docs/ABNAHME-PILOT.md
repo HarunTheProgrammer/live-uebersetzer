@@ -4,7 +4,7 @@ Stand: 21. Dezember 2026. **Technische Demo, noch keine Freigabe für Teilnehmer
 
 ## Durchgeführte Prüfungen
 
-- 28 automatisierte Tests für Rollen, Versionen, doppelte Befehle, Sperren,
+- 32 automatisierte Tests für Rollen, Versionen, doppelte Befehle, Sperren,
   Wiederfreigabe der letzten Berichtigung, Stopp, späte Pakete, Prozessneustart,
   Transaktionsfehler, exklusive Datenbanknutzung, PCM-Format und Gemini-Nachrichtenverarbeitung mit Testsocket.
 - Zusätzliche Abschlussfälle: verspätete Sätze nach mehr als fünf Sekunden,
@@ -13,6 +13,9 @@ Stand: 21. Dezember 2026. **Technische Demo, noch keine Freigabe für Teilnehmer
 - Lokaler Mikrofontest: unveränderte PCM-Samples im WAV-Format, acht Sekunden
   ohne Backend-Verbindung, Abbruch, ausstehende Berechtigung und Audioausfall.
   Die tatsächliche Razer-Aufnahmequalität muss anschließend durch Anhören geprüft werden.
+- Verstärkung und WAV-Wiedergabe: Original bleibt unverändert, PCM16-Wertebereich,
+  Formatprüfung, zeitlich verteilte Pakete, Bestätigung des Tonendes und Stopp.
+  Ein echter Gemini-Vergleich desselben Tons mit 0 und +12 dB steht noch aus.
 - Produktionsbuild mit Webpack und TypeScript-Prüfung.
 - ESLint für den neuen Pilot-Code ohne Befund. Der ungenutzte Upstream-Code
   enthält weiterhin ältere Lint-Befunde; er wurde nicht pauschal umgeschrieben.
