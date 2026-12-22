@@ -1,6 +1,8 @@
 // Local quotation lookup wraps only the text stage; ASR workers stay unchanged.
 export class QuranClient {
-  constructor(client,catalog){this.client=client;this.catalog=catalog;this.translateModel=client.translateModel;this.reviewModel=client.reviewModel;}
+  constructor(client,catalog){this.client=client;this.catalog=catalog;this.translateModel=client.translateModel;this.reviewModel=client.reviewModel;this.managesRequestTimeout=client.managesRequestTimeout;}
+  configureTiming(config){this.client.configureTiming?.(config);}
+  requestStats(){return this.client.requestStats?.()||[];}
   transcribe(...args){return this.client.transcribe(...args);}
   async translate(source,context,final,signal){
     const segments=this.catalog.split(source),items=[];

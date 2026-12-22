@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {instruction} from './gemini.mjs';
+import {RequestPacing,retryDelay} from './request-pacing.mjs';
 
 const whitespace=text=>text.trim().split(/\s+/u).filter(Boolean).join(' ');
 export function wav(pcm){
@@ -29,8 +30,9 @@ export function selectTranscript(payload,job,{multilingual=false}={}){
       const code=languageCode.toLowerCase().split('-')[0];
       const language=['ar','de'].includes(code)?code:'und';
       const last=segments.at(-1),startSeconds=job.start+start;
-      if(last&&last.languageCode===languageCode&&last.speakerLabel===speakerLabel){last.text+=' '+word.word;last.end=absoluteEnd;}
-      else segments.push({text:word.word,language,languageCode,speakerLabel,start:startSeconds,end:absoluteEnd});
+      const timing={word:word.word,start:startSeconds,end:absoluteEnd};
+      if(last&&last.languageCode===languageCode&&last.speakerLabel===speakerLabel){last.text+=' '+word.word;last.end=absoluteEnd;last.timedWords.push(timing);}
+      else segments.push({text:word.word,language,languageCode,speakerLabel,start:startSeconds,end:absoluteEnd,timedWords:[timing]});
     }
   }
   // Never identify German merely from Latin letters (names and other languages
@@ -53,17 +55,32 @@ export function validateTranslation(payload,source,final){
 }
 
 export class GeminiTextClient {
-  constructor({fetchImpl=fetch,key=process.env.GEMINI_API_KEY,transcribeModel=process.env.GEMINI_TRANSCRIBE_MODEL||'gemini-transcribe-1',translateModel=process.env.GEMINI_TRANSLATE_MODEL||'gemini-3.8-flash',timeoutMs=30000,languageCodes=['ar']}={}){
+  constructor({fetchImpl=fetch,key=process.env.GEMINI_API_KEY,transcribeModel=process.env.GEMINI_TRANSCRIBE_MODEL||'gemini-transcribe-1',translateModel=process.env.GEMINI_TRANSLATE_MODEL||'gemini-3.8-flash',timeoutMs=30000,languageCodes=['ar'],pacing=new RequestPacing()}={}){
     if(!key)throw new Error('Gemini-Zugang fehlt.');Object.assign(this,{fetchImpl,key,transcribeModel,translateModel,timeoutMs});
     this.system=instruction(JSON.parse(readFileSync(process.env.GLOSSARY_FILE||new URL('./glossary.json',import.meta.url),'utf8')));
     this.languageCodes=[...languageCodes];
+    this.pacing=pacing;this.managesRequestTimeout=true;
   }
-  async request(model,body,signal){
+  configureTiming(config){this.timeoutMs=config.requestTimeoutMs;this.reviewTimeoutMs=config.reviewTimeoutMs;}
+  requestStats(){return this.pacing.snapshot();}
+  async request(model,body,signal,timeoutMs=this.timeoutMs){
+    for(let attempt=1;attempt<=5;attempt++){
+      await this.pacing.wait(model,signal);
     let response;
-    try{response=await this.fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':this.key},body:JSON.stringify(body),signal:AbortSignal.any([signal,AbortSignal.timeout(this.timeoutMs)])});}
+    try{response=await this.fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':this.key},body:JSON.stringify(body),signal:AbortSignal.any([signal,AbortSignal.timeout(timeoutMs)])});}
     catch{if(signal.aborted)throw new Error('Verarbeitung abgebrochen.');const error=new Error('Gemini nicht erreichbar oder Zeitlimit überschritten.');error.retryable=true;throw error;}
-    if(!response.ok){const error=new Error(`Gemini meldet HTTP ${response.status}.`);error.retryable=response.status===429||response.status>=500;throw error;}
+    if(!response.ok){
+      if(response.status===429){
+        let payload;try{payload=await response.json();}catch{}
+        const wait=retryDelay(response,payload);
+        this.pacing.blocked(model,wait,attempt);
+        if(attempt<5&&wait<=600000)continue;
+        const error=new Error('Gemini meldet HTTP 429 nach begrenzten Warteversuchen. Kontingent oder Abrechnung prüfen; Aufträge bleiben gespeichert.');error.retryable=false;error.rateLimited=true;throw error;
+      }
+      const error=new Error(`Gemini meldet HTTP ${response.status}.`);error.retryable=response.status>=500;throw error;
+    }
     return response.json();
+    }
   }
   async transcribe(pcm,job,signal){
     const payload=await this.request(this.transcribeModel,{contents:[{role:'user',parts:[{inlineData:{mimeType:'audio/wav',data:wav(pcm).toString('base64')}}]}],generationConfig:{audioTranscriptionConfig:{languageCodes:this.languageCodes,mode:'VERBATIM',wordTimestamp:true}}},signal);

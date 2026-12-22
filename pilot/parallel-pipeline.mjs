@@ -1,5 +1,6 @@
 import {AudioWindows} from './transcribe.mjs';
 import {ContextClient,reviewMode} from './context-client.mjs';
+import {resolveLanguages} from './languages.mjs';
 
 const clean=text=>text.trim().split(/\s+/u).filter(Boolean).join(' ');
 const integer=(value,fallback,min,max)=>Number.isInteger(Number(value))&&Number(value)>=min&&Number(value)<=max?Number(value):fallback;
@@ -11,26 +12,27 @@ export function parallelConfig(env=process.env){return {
 
 // Persist the source carry and its assignment to text jobs atomically. No model
 // result is needed to choose the next source text, so translations can overlap.
-export function planText(previous,job,flush=false,now=Date.now()){
+export function planText(previous,job,flush=false,now=Date.now(),catalog=null){
   let state=structuredClone(previous||{buffer:'',context:[],textSequence:0});
   const works=[];
-  const apply=(part,force)=>{const planned=planMonolingualText(state,part,force,now);state=planned.state;works.push(...planned.works);};
+  const apply=(part,force)=>{const planned=planMonolingualText(state,part,force,now,catalog);state=planned.state;works.push(...planned.works);};
   // Old persisted Arabic-only jobs have no segments. Their interpretation must
   // remain stable on recovery; new multilingual ASR always supplies segments.
-  const segments=job?.segments??(job?.ar?[{text:job.ar,language:job.sourceLanguage||'ar',start:job.commitFrom??job.start,end:job.commitUntil??job.start+job.duration}]:[]);
+  const segments=job?.segments?resolveLanguages(job.segments,{previousLanguage:state.lastDetectedLanguage}):(job?.ar?[{text:job.ar,language:job.sourceLanguage||'ar',start:job.commitFrom??job.start,end:job.commitUntil??job.start+job.duration}]:[]);
   if(job&&clean(segments.map(s=>s.text).join(' '))!==clean(job.ar||''))throw new Error('Sprachabschnitte decken die Mitschrift nicht vollständig ab.');
   for(const segment of segments){
     const language=['ar','de'].includes(segment.language)?segment.language:'und';
     if(state.buffer&&(state.sourceLanguage||'ar')!==language)apply(null,true);
     state.sourceLanguage=language;
+    if(language!=='und')state.lastDetectedLanguage=language;
     apply({...job,ar:segment.text,start:segment.start,commitFrom:segment.start,commitUntil:segment.end,duration:segment.end-segment.start},false);
   }
   // Silence still advances the carry deadline, including an empty final window.
   apply(job?{...job,ar:''}:null,flush);
-  return {state,works};
+  return {state,works,segments};
 }
 
-function planMonolingualText(previous,job,flush=false,now=Date.now()){
+function planMonolingualText(previous,job,flush=false,now=Date.now(),catalog=null){
   const state=structuredClone(previous||{buffer:'',context:[],textSequence:0});
   if(job?.ar){
     if(!state.buffer){state.start=Math.max(0,job.commitFrom||job.start||0);state.capturedAt=job.capturedAt||now;}
@@ -45,6 +47,10 @@ function planMonolingualText(previous,job,flush=false,now=Date.now()){
     if(!cut&&!forced)break;
     if(!cut)cut=state.buffer.length<=limit?state.buffer.length:slice.lastIndexOf(' ');
     if(cut<=0){cut=state.buffer.indexOf(' ',limit);if(cut<0)cut=state.buffer.length;}
+    if((state.sourceLanguage||'ar')==='ar'&&catalog){
+      cut=catalog.safeCut(state.buffer,cut,{holdPartial:!flush&&state.end-state.start<30&&state.buffer.length<2200});
+      if(cut===0)break;
+    }
     const ar=state.buffer.slice(0,cut).trim();state.buffer=state.buffer.slice(cut).trim();
     const sourceLanguage=state.sourceLanguage||'ar';
     works.push({kind:'text',textSequence:++state.textSequence,sourceAr:ar,sourceText:ar,sourceLanguage,ar,contextAr:[...state.context],start:state.start,duration:Math.max(0,state.end-state.start),capturedAt:state.capturedAt,createdAt:now,status:'queued'});
@@ -65,6 +71,7 @@ async function deadline(fn,parent,ms){
 export class ParallelPipeline {
   constructor({journal,onReady,onDiagnostics=()=>{},onError,onDrain,client=new ContextClient(),recover=false,windowOptions,now=()=>Date.now(),config=parallelConfig()}){
     Object.assign(this,{journal,onReady,onDiagnostics,onError,onDrain,client,now,config});
+    client.configureTiming?.(config);
     this.abort=new AbortController();this.closed=false;this.draining=recover;this.ready=true;this.scheduled=false;this.activeAsr=new Set();this.activeText=new Set();
     this.jobs=recover?journal.list():[];
     if(this.jobs.some(j=>!j.kind))throw new Error('Dieser Abschnitt verwendet die alte Pipeline. Bitte mit GEMINI_PIPELINE=transcribe erneut verarbeiten oder einen neuen Abschnitt starten.');
@@ -79,7 +86,7 @@ export class ParallelPipeline {
   textJobs(){return this.jobs.filter(j=>j.kind==='text').sort((a,b)=>a.textSequence-b.textSequence);}
   diagnostics(){
     const open=this.jobs.filter(j=>j.status!=='done');
-    return {...this.stats,audioSeconds:this.stats.audioBytes/32000,bufferedSeconds:this.windows.bytes.length/32000,pendingInput:this.assembly.buffer||'',pendingOutput:'',queued:open.length,
+    return {...this.stats,requestStats:this.client.requestStats?.()||[],audioSeconds:this.stats.audioBytes/32000,bufferedSeconds:this.windows.bytes.length/32000,pendingInput:this.assembly.buffer||'',pendingOutput:'',queued:open.length,
       asrActive:this.activeAsr.size,textActive:this.activeText.size,asrConcurrency:this.config.asrConcurrency,textConcurrency:this.config.textConcurrency,
       asrQueued:open.filter(j=>j.kind==='audio').length,textQueued:open.filter(j=>j.kind==='text').length,
       oldestPendingMs:open.length?Math.max(0,...open.map(j=>this.now()-(j.capturedAt||j.createdAt||this.now()))):0,
@@ -106,13 +113,14 @@ export class ParallelPipeline {
   tick(){
     for(const job of this.audioJobs()){
       if(job.assembled)continue;if(!job.transcribed)break;
-      const {state,works}=planText(this.assembly,job,false,this.now());
+      const {state,works,segments}=planText(this.assembly,job,false,this.now(),this.client.catalog);
+      if(job.segments)job.segments=segments;
       const created=this.journal.assemble(job,state,works.map(w=>({...w,sequence:++this.sequence})));
       job.assembled=true;job.status='done';this.jobs.push(...created);this.assembly=state;
       this.stats.inputCharacters+=job.ar?.length||0;this.stats.lastInputAt=this.stamp();
     }
     if(this.draining&&!this.finalAssembled&&this.audioJobs().every(j=>j.assembled)){
-      const {state,works}=planText(this.assembly,null,true,this.now());
+      const {state,works}=planText(this.assembly,null,true,this.now(),this.client.catalog);
       this.jobs.push(...this.journal.assemble(null,state,works.map(w=>({...w,sequence:++this.sequence}))));this.assembly=state;this.finalAssembled=true;
     }
     // Publication is ordered even when ASR, translation and review finish out of order.
@@ -146,7 +154,7 @@ export class ParallelPipeline {
     for(let attempt=1;attempt<=2;attempt++){
       if(this.closed)throw new Error('Verarbeitung abgebrochen.');
       Object.assign(job,{status:stage,stage,attempts:attempt,error:null});this.journal.update(job);this.notify();
-      try{return await deadline(fn,this.abort.signal,this.config.requestTimeoutMs);}catch(error){if(this.closed||error.retryable===false||attempt===2)throw error;}
+      try{return await (this.client.managesRequestTimeout?fn(this.abort.signal):deadline(fn,this.abort.signal,this.config.requestTimeoutMs));}catch(error){if(this.closed||error.retryable===false||attempt===2)throw error;}
     }
   }
   async recognize(job){
@@ -175,10 +183,10 @@ export class ParallelPipeline {
         const nextJob=this.textJobs().find(j=>j.textSequence===job.textSequence+1);
         const next=nextJob?((nextJob.sourceLanguage||'ar')==='ar'?nextJob.sourceAr:''):((this.assembly.sourceLanguage||'ar')==='ar'?this.assembly.buffer||'':'');
         const context={before:job.contextAr,after:next};
-        const checked=await deadline(signal=>this.client.review(job.sourceAr,job.draftItems,context,signal),this.abort.signal,this.config.reviewTimeoutMs);
+        const checked=await (this.client.managesRequestTimeout?this.client.review(job.sourceAr,job.draftItems,context,this.abort.signal):deadline(signal=>this.client.review(job.sourceAr,job.draftItems,context,signal),this.abort.signal,this.config.reviewTimeoutMs));
         if(this.closed)return;
         job.review={...checked,mode:this.config.reviewMode,model:this.client.reviewModel||'gemini-helium'};
-      }catch(error){if(this.closed)return;job.review={verdict:'unavailable',reason:error.message,mode:this.config.reviewMode,model:this.client.reviewModel||'gemini-helium'};}
+      }catch(error){if(this.closed)return;if(error.rateLimited)throw error;job.review={verdict:'unavailable',reason:error.message,mode:this.config.reviewMode,model:this.client.reviewModel||'gemini-helium'};}
       job.reviewMs=this.now()-began;this.journal.update(job);
     }
     if(this.closed)return;

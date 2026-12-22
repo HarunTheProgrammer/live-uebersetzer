@@ -10,7 +10,8 @@ und deutsche Ausgabe getrennt nachvollziehbar.
 | Arabisch | Quellenabgleich, sonst Übersetzung und konfigurierte Kontextprüfung | Deutscher Text; Original aufbewahrt |
 | Eindeutiger vollständiger Qurʾān-Vers | Bestehende Datenbank, Güte e. V. vor Bubenheim | Unverändertes Quellenzitat mit Herkunft |
 | Deutsch | Mitschrift direkt übernehmen | Deutsche Originalrede; kein Übersetzungs- oder Prüfmodellaufruf |
-| Fehlende, nicht unterstützte oder widersprüchliche Sprachkennung | Original speichern und zur Aufsicht zurückhalten | Leser sehen „Wird geprüft“ |
+| Fehlende Sprachkennung | Lokaler Abgleich anhand Schrift und deutscher Sprachmerkmale | Zuordnung mit gespeicherter Begründung; mehrdeutige Stellen bleiben gesperrt |
+| Nicht unterstützte oder widersprüchliche Sprachkennung | Original speichern und zur Aufsicht zurückhalten | Leser sehen „Wird geprüft“ |
 
 ## Verarbeitung
 
@@ -36,8 +37,14 @@ Die Übersetzung und Prüfung arabischer Passagen erhalten ausschließlich
 arabischen Text als Kontext.
 
 Lateinische Buchstaben allein gelten ausdrücklich nicht als Beweis für
-Deutsch. Fehlende Sprachmetadaten und nicht unterstützte Sprachen werden als
-`und` behandelt. Ein als Deutsch etikettiertes Segment mit arabischer Schrift
+Deutsch. Bei fehlenden Metadaten zerlegt `languages.mjs` gemischte Passagen
+an Schriftwechseln und verwendet für Deutsch mehrere Sprachmerkmale bzw.
+einen eindeutigen Hinweis im vorherigen deutschen Zusammenhang. Arabische
+Schrift wird im auf Arabisch/Deutsch begrenzten Pilot als Arabisch zugeordnet.
+Das ist eine heuristische Zuordnung, keine universelle Unterscheidung etwa
+von Arabisch und Persisch. `languageEvidence` speichert ihre Grundlage.
+Unklare Namensfolgen und nicht unterstützte Sprachen bleiben `und`.
+Ein als Deutsch etikettiertes Segment mit arabischer Schrift
 oder ein als Arabisch etikettierter rein lateinischer Text wird ebenfalls
 zur Prüfung zurückgehalten. Ein lateinisch geschriebener Name innerhalb
 eines arabischen Satzes löst keinen künstlichen Sprachwechsel aus.
@@ -59,7 +66,18 @@ weiterhin den menschlichen Abgleich.
   interne Originaltexte und Prüfdetails werden nicht an Leser übertragen.
 - Bereits gespeicherte Aufträge ohne Sprachmetadaten werden wie bisher als
   arabische Aufträge fortgesetzt. Neue mehrsprachige ASR-Antworten ohne
-  Sprachkennung werden dagegen nicht stillschweigend als Arabisch ausgelegt.
+  Sprachkennung durchlaufen den oben beschriebenen lokalen Abgleich.
+
+## Verse über Textgrenzen hinweg
+
+Vor einem Textschnitt prüft die Pipeline mögliche Versanfänge im Puffer.
+Ein angefangenes Quellenzitat bleibt über weitere Audiofenster zusammen;
+auch ein bereits vollständiger Vers wird nicht mitten im Wortlaut getrennt.
+Spätestens nach 30 Sekunden Pufferzeit, 2200 Zeichen, einer Pause oder einem
+Sprachwechsel wird der Rest weitergereicht. Ein unvollständiger Vers wird
+nicht aus der Datenbank vervollständigt. Bekannte vollständige Verse bleiben
+weiterhin nur bei eindeutigem Quellenabgleich zitierbar. Der Zusatzpuffer
+kann bei Verskandidaten das übliche Latenzziel überschreiten.
 
 ## Verwenden
 

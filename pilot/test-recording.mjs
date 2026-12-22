@@ -69,7 +69,7 @@ export async function runRecording(folder,{client,config=parallelConfig({...proc
   if(manifest.schemaVersion!==1)throw new Error('Unbekannte Aufnahmeversion.');
   const store=new Store(join(folder,'pipeline.sqlite'));let pipeline,timer,binding,report;
   const began=performance.now(),models={transcribe:client.transcribeModel||client.client?.transcribeModel||'gemini-transcribe-1',translate:client.translateModel,review:client.reviewModel};
-  const makeReport=error=>recordingReport(store,manifest,{error,config,models,elapsedMs:Math.round(performance.now()-began)});
+  const makeReport=error=>({...recordingReport(store,manifest,{error,config,models,elapsedMs:Math.round(performance.now()-began)}),requestStats:client.requestStats?.()||[]});
   let stop;
   try{
     report=makeReport(null);
@@ -88,7 +88,7 @@ export async function runRecording(folder,{client,config=parallelConfig({...proc
       };
       pipeline=new ParallelPipeline({client,journal:store.pipelineJournal(binding.streamId,store.get().sectionId),recover:true,config,onReady:()=>{},onError:finish,onDrain:()=>finish(null)});
       stop=()=>{pipeline.close();finish('Dateitest unterbrochen; derselbe Befehl setzt gespeicherte Aufträge fort.');};
-      timer=setInterval(()=>{try{const current=makeReport(null);saveRecordingReport(folder,current);onProgress(current.summary);}catch(error){finish(error.message);}},5000);
+      timer=setInterval(()=>{try{const current=makeReport(null);saveRecordingReport(folder,current);onProgress({...current.summary,rateWaitSeconds:Math.ceil(Math.max(0,...current.requestStats.map(s=>s.waitMs))/1000)});}catch(error){finish(error.message);}},5000);
       signal?.addEventListener('abort',stop,{once:true});if(signal?.aborted)stop();
     });
     return report;
@@ -117,7 +117,7 @@ async function main(){
   const interrupt=()=>controller.abort();process.once('SIGINT',interrupt);
   console.log('Dateitest: Arabisch + Deutsch, Quellenzitate, separate Übersetzung. Live-Server bleibt unabhängig.');
   try{
-    const report=await runRecording(folder,{client,signal:controller.signal,onProgress:s=>console.log(`${s.transcribedWindows}/${s.expectedWindows} Audiofenster · ${s.publishedTextJobs}/${s.textJobs} Textaufträge · ${s.quotes} Quellenzitate · ${s.heldOutput} zur Prüfung`)});
+    const report=await runRecording(folder,{client,signal:controller.signal,onProgress:s=>console.log(`${s.transcribedWindows}/${s.expectedWindows} Audiofenster · ${s.publishedTextJobs}/${s.textJobs} Textaufträge · ${s.quotes} Quellenzitate · ${s.heldOutput} zur Prüfung${s.rateWaitSeconds?` · API-Wartezeit noch ${s.rateWaitSeconds} s`:""}`)});
     console.log(`${report.processingComplete?'Verarbeitung abgeschlossen':'Verarbeitung unterbrochen'}: ${join(folder,'prueffassung.html')}`);
     if(report.error){console.error(report.error);process.exitCode=1;}
   }finally{process.removeListener('SIGINT',interrupt);}

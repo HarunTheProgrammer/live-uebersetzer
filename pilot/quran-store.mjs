@@ -148,4 +148,21 @@ export class QuranCatalog {
     if(source.slice(end).trim())segments.push({ar:source.slice(end),kind:'speech'});
     return segments.length?segments:[{ar:source,kind:'speech'}];
   }
+  safeCut(source,proposed,{holdPartial=true}={}){
+    let offset=0;
+    for(const segment of this.split(source)){
+      const start=source.indexOf(segment.ar,offset),end=start+segment.ar.length;
+      if(segment.kind!=='speech'&&start<proposed&&proposed<end)return end;
+      offset=end;
+    }
+    if(!holdPartial)return proposed;
+    const ts=tokens(source);
+    for(let i=0;i<ts.length;i++){
+      const suffix=ts.slice(i).map(t=>normalizeArabicForMatch(t.value));
+      for(const entry of this.foldedIndex.get(suffix[0])||[]){
+        if(suffix.length<entry.foldedWords.length&&suffix.every((word,j)=>word===entry.foldedWords[j]))return Math.min(proposed,ts[i].start);
+      }
+    }
+    return proposed;
+  }
 }
