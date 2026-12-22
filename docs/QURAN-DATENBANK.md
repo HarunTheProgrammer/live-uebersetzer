@@ -84,6 +84,30 @@ node node_modules/next/dist/bin/next build --webpack
 
 Zurück zur bisherigen Pipeline: `$env:PILOT_QURAN="off"`, dann Server neu starten.
 
+## Wiederholbarer Test mit einer Internet-Rezitation
+
+Statt selbst zu rezitieren kann im Projektordner ein eigenständiger Test gestartet werden:
+
+```powershell
+node pilot/test-recitation.mjs --live
+```
+
+Quelle: [EveryAyah, Alafasy, 112:4](https://everyayah.com/data/Alafasy_128kbps/112004.mp3), aufgenommen im EveryAyah-Verzeichnis [Alafasy 128kbps](https://everyayah.com/data/Alafasy_128kbps/). Die lokale Datei dauert nach Dekodierung 4,80 Sekunden. Der erste Aufruf lädt sie herunter, weitere Aufrufe verwenden dieselbe lokale MP3. FFmpeg konvertiert sie in PCM16, Mono, 16 kHz, ohne Lautstärkeverstärkung. FFmpeg muss im PATH liegen oder über `FFMPEG_PATH` angegeben werden; auf Haruns Rechner ist es vorhanden.
+
+Der Echtlauf liest den vorhandenen API-Key aus `.env.pilot.local`, verwendet Transcribe 1, Helium und die lokale Güte-Pilotversion `2026-12-22-pilot-1`. Er speist PCM in 100-ms-Blöcken in Echtzeit durch die produktive `ParallelPipeline`: Audiofenster, Transkription, Textaufteilung, Quellenabgleich und geordnete Ausgabe. Die Test-Sitzungsdatenbank liegt im Arbeitsspeicher; der laufende Server und dessen Sitzung werden nicht verändert. Mikrofonaufnahme, Browser-Decodierung, WebSocket-Transport und die sichtbare Oberfläche sind damit **nicht** getestet.
+
+Erfolgreich ist der Test nur, wenn die normalisierte gesamte Mitschrift mit dem Sollvers übereinstimmt und genau eine freigegebene Zeile mit der Referenz 112:4 und dem unveränderten Datenbanktext vorliegt. Gehaltene oder doppelte Zeilen, fehlende Wörter und API-Fehler führen zu `passed: false` und Exitcode 1. Der Solltext wird nur zur Auswertung verwendet, nicht als Hinweis an die Transkriptions-API geschickt. Für einen richtig erkannten Quellenvers sind keine Helium-Aufrufe nötig.
+
+Ergebnisse mit Mitschrift, Zeitverlauf, Auftragsstatus und Anzahl der Modellaufrufe werden als `data/recitation-tests/result-<Zeitstempel>.json` gespeichert. API-Key und Zugangscodes werden nicht protokolliert. Die Testdateien bleiben außerhalb des Git-Repositorys. Ein abgebrochener oder erfolgloser Test kann mit demselben Befehl neu gestartet werden.
+
+Nur Download, Formatprüfung und Fensteraufteilung, ohne Google-Aufruf:
+
+```powershell
+node pilot/test-recitation.mjs --prepare
+```
+
+Dieser Vorbereitungslauf wurde erfolgreich ausgeführt. Der echte Google-Test muss in Haruns eigener PowerShell laufen, weil der Zugriff aus der verwalteten Werkzeugumgebung zuvor blockiert wurde. Die Tests des Testprogramms verwenden simulierte ASR-Antworten und belegen keine echte Erkennungsqualität. Die erzeugte `data/recitation-tests/alafasy-112004.wav` kann alternativ über die vorhandene WAV-Wiedergabe der Regie getestet werden.
+
 ## Grenzen dieses Standes
 
 - Teilverse werden nicht zu vollständigen Zitaten ergänzt. Die zuvor rezitierte Einleitung von 2:255 ist weder der ganze Vers noch bereits als geprüftes deutsches Teilzitat hinterlegt.
