@@ -4,9 +4,11 @@ Arabische Vorträge gemeinsam auf Deutsch mitlesen. Eine Regie sendet den Ton,
 eine zweisprachige Aufsicht kann Text sperren oder berichtigen. Leser benötigen
 nur einen Browser und einen Zugangscode.
 
-**Aktueller Stand:** ausführbarer Demo-Pilot mit dauerhaft gespeicherter Moderation.
-Der Gemini-Audioweg ist implementiert, aber noch nicht mit echtem Vortragston
-abgenommen. Standardmäßig gibt es keine Verbindung zu Google.
+**Aktueller Stand:** Text-Pilot mit dauerhaft gespeicherter Moderation.
+Der Gemini-Weg transkribiert arabisches Audio mit Gemini Transcribe 1 und
+übersetzt den Text separat mit Gemini 3.8 Flash. Zwei kurze echte API-Proben
+einschließlich Audiofensterwechsel waren erfolgreich; längerer Vortragston und
+der neue Mikrofon-Livebetrieb sind noch abzunehmen. Ohne Aktivierung bleibt die Demo lokal.
 
 ## Start
 

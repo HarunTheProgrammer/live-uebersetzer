@@ -1,13 +1,16 @@
 import styles from './Pilot.module.css';
 
 export type StreamDiagnostics={
+  pipeline?:string;bufferedSeconds?:number;queued?:number;
+  jobs?:{id:string;sequence:number;start:number;duration:number;status:string;stage?:string;attempts?:number;ar?:string;de?:string;error?:string;asrMs?:number;translateMs?:number}[];
   section?:number;audioFrames?:number;audioSeconds?:number;inputCharacters?:number;outputCharacters?:number;
   lastAudioAt?:string|null;lastSignalAt?:string|null;lastInputAt?:string|null;lastOutputAt?:string|null;
   inputFlushAt?:string|null;drainStartedAt?:string|null;drainDeadlineAt?:string|null;closedAt?:string|null;
   pendingInput?:string;pendingOutput?:string;reason?:string|null;remainderLineIds?:string[];
 };
 const time=(value?:string|null)=>value?new Date(value).toLocaleTimeString('de-DE',{timeZone:'Europe/Berlin'}):'Noch nichts';
-const reasons:Record<string,string>={quiet:'Nachlauf nach Ruhephase beendet',timeout:'Nachlaufgrenze erreicht',error:'Verbindung unterbrochen',stopped:'Sofort gestoppt',restart:'Server neu gestartet'};
+const reasons:Record<string,string>={completed:'Alle Audioaufträge abgeschlossen',quiet:'Nachlauf nach Ruhephase beendet',timeout:'Nachlaufgrenze erreicht',error:'Verarbeitung unterbrochen',stopped:'Sofort gestoppt',restart:'Server neu gestartet'};
+const stages:Record<string,string>={queued:'Wartet',transcribing:'Arabisch wird erkannt',transcribed:'Arabisch gespeichert',translating:'Deutsch wird übersetzt',done:'Verarbeitet',failed:'Fehler – erneut verarbeiten'};
 
 function Remainders({report}:{report:StreamDiagnostics}){
   return <>
@@ -21,12 +24,17 @@ export default function PilotDiagnostics({report,reports,transport}:{report:Stre
     <h2>Übertragungsdiagnose</h2>
     {!report?<p>Messwerte erscheinen, sobald Ton an Gemini gesendet wird. Für frühere Tests gibt es keine nachträglichen Messwerte.</p>:<>
       <div className={styles.diagnosticGrid}>
-        <div><strong>1 · Audio im Backend</strong><p>{(report.audioSeconds||0).toFixed(1)} Sekunden · {report.audioFrames||0} Blöcke</p><small>Zuletzt weitergereicht: {time(report.lastAudioAt)}<br/>Pegel über 1 %: {time(report.lastSignalAt)}</small></div>
+        <div><strong>1 · Audio im Backend</strong><p>{(report.audioSeconds||0).toFixed(1)} Sekunden · {report.audioFrames||0} Blöcke</p><small>Zuletzt empfangen: {time(report.lastAudioAt)}<br/>Pegel über 1 %: {time(report.lastSignalAt)}</small></div>
         <div><strong>2 · Arabisches Transkript</strong><p>{report.inputCharacters||0} Zeichen von Gemini</p><small>Zuletzt: {time(report.lastInputAt)}</small></div>
         <div><strong>3 · Deutsche Ausgabe</strong><p>{report.outputCharacters||0} Zeichen von Gemini</p><small>Zuletzt: {time(report.lastOutputAt)}</small></div>
       </div>
       <p>Audio-Blöcke können Stille enthalten. Der Pegel ist kein Nachweis verständlicher Sprache. Die Transkriptzeiten zeigen den Empfang bei uns, nicht den Sprechzeitpunkt.</p>
-      {transport==='draining'?<p role="status"><strong>Nachlauf läuft.</strong> Audio-Ende gesendet um {time(report.drainStartedAt)}. Wir warten mindestens 15 Sekunden und danach auf fünf Sekunden ohne weitere Ausgabe, höchstens bis {time(report.drainDeadlineAt)}. Bitte noch keinen neuen Abschnitt starten.</p>:report.reason&&<p><strong>{reasons[report.reason]||'Verbindung beendet'}</strong> · {time(report.closedAt)}. Eine Ruhephase garantiert keine vollständige Übersetzung.</p>}
+      {report.pipeline==='transcribe'?<>
+        <p><strong>Gemini Transcribe 1 → deutsche Textübersetzung</strong><br/>{(report.bufferedSeconds||0).toFixed(1)} Sekunden im Aufnahmefenster · {report.queued||0} offene Audioaufträge.</p>
+        {transport==='draining'&&<p role="status">Der letzte Aufnahmeblock und alle offenen Aufträge werden verarbeitet. Neue Aufnahme erst nach Abschluss starten.</p>}
+        {report.reason&&<p>{reasons[report.reason]||report.reason} · {time(report.closedAt)}</p>}
+        {!!report.jobs?.length&&<details open><summary>Letzte Audioaufträge</summary>{report.jobs.map(job=><div className={styles.pending} key={job.id}><strong>Audio {job.sequence} · {stages[job.status]||job.status}</strong><p>{job.start.toFixed(1)}–{(job.start+job.duration).toFixed(1)} s{job.asrMs!==undefined?` · Erkennung ${(job.asrMs/1000).toFixed(1)} s`:''}{job.translateMs!==undefined?` · Übersetzung ${(job.translateMs/1000).toFixed(1)} s`:''}{(job.attempts||0)>1?' · Wiederholungsversuch':''}</p>{job.ar&&<p lang="ar" dir="rtl">{job.ar}</p>}{job.de&&<p>{job.de}</p>}{job.error&&<p role="alert">{job.error}</p>}</div>)}</details>}
+      </>:transport==='draining'?<p role="status"><strong>Nachlauf läuft.</strong> Audio-Ende gesendet um {time(report.drainStartedAt)}. Wir warten mindestens 15 Sekunden und danach auf fünf Sekunden ohne weitere Ausgabe, höchstens bis {time(report.drainDeadlineAt)}. Bitte noch keinen neuen Abschnitt starten.</p>:report.reason&&<p><strong>{reasons[report.reason]||'Verbindung beendet'}</strong> · {time(report.closedAt)}. Eine Ruhephase garantiert keine vollständige Übersetzung.</p>}
       {report.drainStartedAt&&<p>Letzter Audioblock vom Backend bestätigt: {report.inputFlushAt?time(report.inputFlushAt):'Keine Bestätigung – Tonende prüfen.'}</p>}
       <Remainders report={report}/>
     </>}

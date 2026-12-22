@@ -40,10 +40,10 @@ alle Anmeldungen. Eine abgelaufene Sendeberechtigung beendet den Übersetzungsst
    leert die Leseransicht. Danach kann nur die Regie ausdrücklich neu starten.
 
 Pause und Fragerunde übertragen zuerst auch den letzten kurzen Audioblock und
-warten auf dessen Bestätigung vom Backend. Anschließend wird das Audio-Ende an
-Gemini gesendet: mindestens 15 Sekunden Nachlauf, danach Abschluss nach fünf
-Sekunden ohne weitere Ausgabe, spätestens nach 45 Sekunden. Diese Ruhephase ist
-keine Garantie einer vollständigen Übersetzung. Bereits abgeschlossene Zeilen bleiben lesbar. Ein neuer Abschnitt
+warten auf dessen Bestätigung vom Backend. Anschließend wird das letzte
+Audiofenster verarbeitet und die Auftragswarteschlange vollständig abgearbeitet.
+Bei einem Fehler bleibt der Auftrag zur erneuten Verarbeitung gespeichert.
+Bereits abgeschlossene Zeilen bleiben lesbar. Ein neuer Abschnitt
 beginnt mit einer leeren Anzeige. Gespeicherte Moderationen bleiben in der
 Datenbank. Es gibt im Pilot noch keine Archivoberfläche oder Exportfunktion.
 
@@ -54,11 +54,13 @@ In `.env.pilot.local` setzen, dann den Server neu starten:
 ```dotenv
 PILOT_ENGINE=gemini
 GEMINI_API_KEY=hier_den_eigenen_Schluessel_eintragen
-GEMINI_MODEL=gemini-4-live-translate
+GEMINI_PIPELINE=transcribe
+GEMINI_TRANSCRIBE_MODEL=gemini-transcribe-1
+GEMINI_TRANSLATE_MODEL=gemini-3.8-flash
 ```
 
 Die Modellverfügbarkeit muss im eigenen Google-Projekt geprüft werden. Der
-Adapter folgt der [offiziellen Live-Translate-Dokumentation](https://aistudio.google.com/docs/live-api/live-translate).
+Adapter nutzt zwei getrennte REST-Aufrufe: arabische Transkription und deutsche Textübersetzung.
 Ein abgelehntes Setup oder ein fehlender Schlüssel stoppt den Versuch; es gibt
 keinen automatischen Wechsel auf Demotext.
 
@@ -67,7 +69,13 @@ und dann einen Abschnitt starten. Angefordert werden unbearbeiteter Eingangston
 und ein 16-kHz-Audiokontext. Angezeigte Geräteeinstellungen und Pegel stammen aus
 dem Browser. Ein explizit gewähltes, fehlendes Gerät wird nicht still ersetzt.
 Der Browser resampelt zum Audiokontext, ein AudioWorklet sendet 100-ms-Blöcke als
-PCM16 Little Endian, mono, 16 kHz. Rohes Audio wird nicht gespeichert.
+PCM16 Little Endian, mono, 16 kHz. Abgeschlossene Audiofenster werden vor der
+Verarbeitung vorübergehend als BLOB in SQLite gespeichert. Erfolgreich verarbeitete
+Aufträge geben ihren Audiopuffer frei. Verbliebenes Audio wird nach 24 Stunden
+beim nächsten Serverstart beziehungsweise innerhalb des Zehn-Sekunden-Prüftakts
+aus dem Auftrag entfernt. Das ist keine sichere Löschung aus Backups oder freien
+SQLite-Seiten. Der noch offene Audiopuffer liegt im RAM und kann bei einem harten
+Prozessabsturz verloren gehen.
 
 Vor einer Live-Probe lässt sich der gewählte Eingang mit **Mikrofon testen (8 s)**
 prüfen. Sobald „Jetzt sprechen“ erscheint, einen kurzen arabischen Ausschnitt
@@ -99,31 +107,46 @@ Nachlaufende warten und die Ergebnisse vor dem nächsten Abschnitt festhalten.
 Der Vergleich verbraucht Gemini-Audio-Tokens und ersetzt die aktuelle Leseranzeige.
 Importiert werden nur PCM16-WAV-Dateien mit 16 kHz, Mono und maximal 30 Sekunden.
 
-Der Server startet genau eine Gemini-Verbindung pro Abschnitt, unabhängig von
-der Leserzahl. Die Modellkonfiguration nutzt eine feste Stimme und
-`echoTargetLanguage: false`. Das Modell arbeitet im AUDIO-Modus; erzeugtes Audio
-wird verworfen und nicht an Leser verteilt. Diese API-Ausgabe kann trotzdem
-Kosten verursachen. Die tatsächliche Nutzung ist im internen Snapshot enthalten.
+Der Server bildet Audiofenster von ungefähr sechs bis zehn Sekunden mit zwei
+Sekunden Überlappung. Leise Samples werden nicht entfernt; Pausen helfen nur bei
+der Wahl einer Schnittstelle. Wortzeitstempel bestimmen, welcher Auftrag ein
+Wort übernimmt. Modellfehler an diesen Grenzen bleiben möglich und müssen mit
+längerem Vortragston geprüft werden. Die Leserzahl erzeugt keine weiteren Modellaufrufe.
 
-Deutsche und arabische Transkriptfragmente werden getrennt gesammelt. Stabile
-Textzeilen entstehen an Satzzeichen beziehungsweise nach längeren Textstücken;
-`turnComplete` wird nicht als Satzende behandelt. Ein unvollständiger Rest nach
-dem Nachlauf wird dauerhaft als gesperrte Zeile gesichert. Die Aufsicht kann ihn
-mit dem Ton abgleichen und anschließend berichtigen oder freigeben. Arabische
-Resttexte bleiben intern erhalten. Ob Fragmentgrenzen, Abkürzungen und das letzte Wort zuverlässig
-behandelt werden, muss der Fünf-Minuten-Test am echten Modell zeigen.
+Gemini Transcribe 1 liefert ausschließlich den arabischen Text samt Wortzeiten.
+Der Server speichert ihn vor dem zweiten Aufruf an Gemini 3.8 Flash. Die
+Textübersetzung erhält den neuen arabischen Text, einen noch offenen Satzrest
+und die letzten drei übersetzten Einträge als Kontext. Vollständige Aussagen
+werden veröffentlicht; ein unvollständiger Schluss wartet auf das nächste Fenster.
+Bei Pause wird auch dieser Rest übersetzt und bei unvollständiger Aussage zur
+Prüfung gesperrt. Ein Quelltext-Abgleich verhindert ausgelassene oder doppelt
+zugeordnete arabische Wörter in der strukturierten Antwort, prüft aber nicht die
+inhaltliche Richtigkeit der deutschen Übersetzung.
 
-Regie und Aufsicht sehen eine **Übertragungsdiagnose**: weitergereichte Audioblöcke,
+Pro Verarbeitungsschritt gibt es höchstens zwei Versuche mit jeweils 30 Sekunden
+Zeitlimit. Bei mehr als sechs offenen Audioaufträgen wird die Aufnahme sichtbar
+unterbrochen. **Ausstehende Aufträge erneut verarbeiten** setzt im selben Abschnitt
+fort; bereits gespeicherte Transkripte brauchen keine neue Spracherkennung.
+Fehler zuerst bearbeiten, bevor ein neuer Abschnitt die aktuelle Anzeige ersetzt.
+
+Der frühere Live-Adapter bleibt optional unter `GEMINI_PIPELINE=legacy-live`
+und `GEMINI_MODEL=gemini-4-live-translate` verfügbar. Nur dort gelten weiterhin
+der AUDIO-Ausgabemodus und der heuristische Nachlauf von 15 bis 45 Sekunden.
+
+Regie und Aufsicht sehen eine **Übertragungsdiagnose**: empfangene Audioblöcke,
 letzter Pegel über 1 %, Empfangszeiten und Zeichenmengen des arabischen und deutschen
 Transkripts sowie noch nicht veröffentlichte Textreste. Ein Audiopegel beweist
 keine verständliche Sprache; Empfangszeiten sind keine Sprechzeitpunkte. Bleibt
 Deutsch stehen, während Arabisch weiterkommt, liegt der Rückstand hinter der
 Audioübertragung. Deutscher Resttext zeigt dagegen bereits empfangenen, noch
 nicht als Zeile ausgegebenen Text. Frühere Abschnitte behalten ihre Abschlussberichte;
-die letzten fünf sind intern aufklappbar. Leser erhalten diese Diagnosedaten nicht.
+die letzten fünf sind intern aufklappbar. Zusätzlich zeigen die letzten 20
+Audioaufträge Nummer, Zeitbereich, Bearbeitungsstufe, Arabisch, Deutsch, Laufzeiten
+und Fehler. Leser erhalten diese Diagnosedaten nicht.
 
-Auch bei Verbindungsabbruch und Serverneustart werden empfangene Textreste gesichert.
-Vom Modell gar nicht gelieferte Übersetzungen können damit nicht rekonstruiert werden.
+Bei einem erkannten Verbindungsabbruch wird auch das letzte offene Audiofenster
+gesichert. Bereits gespeicherte Aufträge und Texte überstehen einen Serverneustart.
+Nicht gespeichertes Audio kann damit nicht rekonstruiert werden.
 Für Tests vor dieser Änderung gibt es keine nachträglichen Diagnosewerte.
 
 `pilot/glossary.json` enthält bewusst ein leeres Glossar. Für freigegebene Begriffe
@@ -173,7 +196,8 @@ zuerst anhalten; die Sperre wird beim Schließen beziehungsweise Prozessende fre
 Die Datenbank enthält interne arabische Texte, deutsche Fassungen und
 Moderationshistorie. Zugriff und Sicherungen auf das Betriebsteam begrenzen.
 Aufbewahrungsfrist und Löschverfahren sind vor echtem Seminarbetrieb festzulegen;
-eine automatische Löschung ist noch nicht implementiert. Keine `.env`-Dateien
+eine automatische Löschung der Texte ist noch nicht implementiert. Für Audio
+gilt die oben beschriebene begrenzte Aufbewahrung. Keine `.env`-Dateien
 oder Datenbankinhalte veröffentlichen. Bei einer Kopie der laufenden SQLite-Datei
 auch WAL berücksichtigen oder die App für die Sicherung sauber anhalten.
 
@@ -183,7 +207,7 @@ auch WAL berücksichtigen oder die App für die Sicherung sauber anhalten.
   Danach kontrolliert einen neuen Abschnitt starten; es gibt keinen nahtlosen
   automatischen Sitzungswechsel.
 - `goAway`, Audioausfall, Rückstau oder Verbindungsverlust unterbrechen sichtbar.
-- Noch keine realen Gemini-Qualitätsmessungen, iOS-/Android-Saalprobe oder
-  75-Minuten-Dauerprüfung. Ein lokaler Test mit 50 Verbindungen ersetzt diese nicht.
+- Kurze echte Gemini-Vergleiche sind dokumentiert, aber noch keine iOS-/Android-Saalprobe
+  oder 75-Minuten-Dauerprüfung. Ein lokaler Test mit 50 Verbindungen ersetzt diese nicht.
 - Keine Tonausgabe für Leser, keine automatische Bedeutungsprüfung und keine
   automatische Quellenrecherche. Siehe `pilot/future-agents.mjs`.

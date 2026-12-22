@@ -4,9 +4,13 @@ Stand: 22. Dezember 2026. **Technische Demo, noch keine Freigabe für Teilnehmer
 
 ## Durchgeführte Prüfungen
 
-- 32 automatisierte Tests für Rollen, Versionen, doppelte Befehle, Sperren,
+- 40 automatisierte Tests für Rollen, Versionen, doppelte Befehle, Sperren,
   Wiederfreigabe der letzten Berichtigung, Stopp, späte Pakete, Prozessneustart,
   Transaktionsfehler, exklusive Datenbanknutzung, PCM-Format und Gemini-Nachrichtenverarbeitung mit Testsocket.
+- Acht neue Fälle für überlappende Audiofenster, Wortzeitstempel und echte
+  Wiederholungen, Quelltext-Abgleich, letzten Teilblock, Speicherung vor der
+  Übersetzung, Wiederholung ohne doppelte Transkription, Satzrest beim Abschluss,
+  verworfene späte Antworten nach Stopp und Sicherung bei Verbindungsabbruch.
 - Zusätzliche Abschlussfälle: verspätete Sätze nach mehr als fünf Sekunden,
   verlängerter Nachlauf bei weiterer Ausgabe, 45-Sekunden-Grenze, letzte kurze
   Audioblöcke, gesperrte Resttexte, Satzende vor Anführungszeichen und Diagnosewerte.
@@ -40,7 +44,31 @@ npx eslint src/components/Pilot.tsx src/lib/pilot-audio.ts src/app/page.tsx src/
 Der Integrationstest verwendet standardmäßig Port 3012 und eine temporäre
 Datenbank. Er ruft kein Google-Modell auf und verändert nicht die Demo-Datenbank.
 
-## Echter Vergleich mit 0 und +12 dB am 22. Dezember 2026
+## Getrennte Pipeline: echte API-Proben am 22. Dezember 2026
+
+Gemini Transcribe 1 und Gemini 3.8 Flash wurden über den neuen Server auf Port
+3014 mit eigener Testdatenbank geprüft. Die vorhandene Razer-WAV wurde mit 0 dB
+in Echtzeit über den authentifizierten Audio-WebSocket gesendet. Das testet den
+gesamten Weg ab PCM, aber noch keine neue Mikrofonaufnahme im Browser.
+
+| Probe | Ergebnis | Abschluss nach Pause |
+| --- | --- | --- |
+| Original, 8 Sekunden | Alle zwölf arabischen Wörter und beide deutschen Aussagen erhalten | 10,63 s |
+| Dreimal derselbe Ausschnitt, 24 Sekunden | Drei Audioaufträge; alle 36 arabischen Wörter in richtiger Reihenfolge, alle drei Wiederholungen vollständig übersetzt | 6,87 s |
+
+Die deutsche Ausgabe der Originalaufnahme war: „Allah – es gibt keinen Gott
+außer Ihm, dem Lebendigen, dem Beständigen. Ihn überkommt weder Schlummer noch Schlaf.“
+Transkription dauerte 4,00 Sekunden, Übersetzung 6,63 Sekunden. Die erste deutsche
+Ausgabe erschien 19,44 Sekunden nach Sendebeginn. Beim längeren Durchlauf erschienen
+die ersten deutschen Zeilen nach 17,26 Sekunden. Alle Aufträge endeten erfolgreich,
+ohne offenen Textrest. Dies sind Einzelmessungen, keine garantierten Latenzen.
+
+Die längere Probe prüft insbesondere Satzreste über Fenstergrenzen sowie echte
+Wiederholungen. Sie ersetzt keinen zusammenhängenden Vortrag mit wechselndem Inhalt.
+Eine frische Mikrofonprobe und der Fünf-Minuten-Test stehen weiterhin aus.
+Rohaufnahme und Ergebnisdateien bleiben lokal unter den ignorierten Datenpfaden.
+
+## Früherer Live-Adapter: Vergleich mit 0 und +12 dB am 22. Dezember 2026
 
 Eine vom Nutzer freigegebene achtsekündige Mikrofonaufnahme wurde unverändert
 und separat mit +12 dB über den laufenden Pilot-Server an Gemini gesendet.
@@ -86,10 +114,12 @@ Backend-Live-Weg, prüft aber keine erneute Mikrofonaufnahme im Browser.
    Lesefassung darf erscheinen. Zwei parallele Bearbeitungen provozieren.
 6. Zum Dolmetscher wechseln, mindestens zwei Minuten pausieren und einen neuen
    Abschnitt beginnen. Letztes Wort vor der Pause und erste zehn Sekunden danach
-   prüfen. Nach Pause mindestens 15 Sekunden Nachlauf abwarten; weitere Ausgabe
-   verlängert ihn bis maximal 45 Sekunden. Diagnose für Audio, Arabisch, Deutsch
+   prüfen. Nach Pause warten, bis alle Aufträge abgeschlossen sind; bei Fehlern
+   den gespeicherten Auftrag erneut verarbeiten. Diagnose für Audio, Arabisch, Deutsch
    und Bestätigung des letzten Audioblocks vergleichen. Gesperrte Restzeilen in
-   der Aufsicht prüfen. Die Ruhephase beweist keine vollständige Übersetzung.
+   der Aufsicht prüfen. Eine leere Warteschlange beweist keine korrekte Erkennung
+   aller gesprochenen Wörter. Der alte Nachlauf von 15 bis 45 Sekunden gilt nur
+   bei ausdrücklich gewähltem `legacy-live`.
 7. Regie-Tab schließen, Netz verlieren, Modellabbruch und Stopp testen. Kein
    Weiterlaufen ohne Sender. Nutzungswerte und tatsächliche Verzögerung festhalten.
 
