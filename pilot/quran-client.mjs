@@ -31,6 +31,6 @@ export class QuranClient {
       if(checked.reason)reasons.push(checked.reason);
       if(checked.verdict==='uncertain')verdict='uncertain';else if(checked.verdict==='rewrite'&&verdict==='pass')verdict='rewrite';
     }
-    return {items,verdict,reason:reasons.join(' ').slice(0,600)||(items.some(i=>i.quranPending)?'Erkannte Verse ohne geprüfte Güte-Übersetzung bleiben gesperrt.':'Geprüfter Datenbank-Wortlaut; keine KI-Umschreibung.')};
+    return {items,verdict,reason:reasons.join(' ').slice(0,600)||(items.some(i=>i.quranPending)?'Erkannte Verse ohne geprüfte Quellenübersetzung bleiben gesperrt.':'Geprüfter Datenbank-Wortlaut; keine KI-Umschreibung.')};
   }
 }

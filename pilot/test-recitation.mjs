@@ -8,12 +8,11 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {wav,AudioWindows} from './transcribe.mjs';
 import {Store} from './store.mjs';
 import {ContextClient} from './context-client.mjs';
-import {QuranStore,normalizeArabic} from './quran-store.mjs';
+import {QuranStore,normalizeArabic,normalizeArabicForMatch} from './quran-store.mjs';
 import {QuranClient} from './quran-client.mjs';
 import {ParallelPipeline,parallelConfig} from './parallel-pipeline.mjs';
 
-const source={url:'https://everyayah.com/data/Alafasy_128kbps/112004.mp3',reciter:'Mishary Rashid Alafasy',reference:'112:4'};
-const version='2026-12-22-pilot-1';
+const version='2026-12-22-full-1';
 
 export function inspectPcm(pcm){
   if(!pcm.length||pcm.length%2||pcm.length>30*32000)throw new Error('Testaufnahme muss PCM16 Mono 16 kHz und maximal 30 Sekunden lang sein.');
@@ -25,27 +24,33 @@ export function inspectPcm(pcm){
   return {seconds:pcm.length/32000,peak,rms:Math.sqrt(sum/(pcm.length/2)),clippedSamples:clipped,windows};
 }
 
-export async function prepareRecitation(folder='data/recitation-tests'){
-  mkdirSync(folder,{recursive:true});const mp3=join(folder,'alafasy-112004.mp3'),wave=join(folder,'alafasy-112004.wav');
+export async function prepareRecitation(folder='data/recitation-tests',{surah=112,ayah=4}={}){
+  if(!Number.isInteger(surah)||surah<1||surah>114||!Number.isInteger(ayah)||ayah<1||ayah>286)throw new Error('Ungültige Testreferenz.');
+  const id=`${String(surah).padStart(3,'0')}${String(ayah).padStart(3,'0')}`;
+  const source={url:`https://everyayah.com/data/Alafasy_128kbps/${id}.mp3`,reciter:'Mishary Rashid Alafasy',reference:`${surah}:${ayah}`};
+  mkdirSync(folder,{recursive:true});const mp3=join(folder,`alafasy-${id}.mp3`),wave=join(folder,`alafasy-${id}.wav`);
   if(!existsSync(mp3)){
     const response=await fetch(source.url,{signal:AbortSignal.timeout(20000)});
     if(!response.ok)throw new Error(`Rezitationsdownload: HTTP ${response.status}`);
     const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length<1000||bytes.length>3000000)throw new Error('Unerwartete Größe der Aufnahme.');
     writeFileSync(mp3,bytes,{flag:'wx'});
-    writeFileSync(join(folder,'alafasy-112004.source.json'),JSON.stringify({...source,downloadedAt:new Date().toISOString(),bytes:bytes.length},null,2));
+    writeFileSync(join(folder,`alafasy-${id}.source.json`),JSON.stringify({...source,downloadedAt:new Date().toISOString(),bytes:bytes.length},null,2));
   }
   const converted=spawnSync(process.env.FFMPEG_PATH||'ffmpeg',['-hide_banner','-loglevel','error','-nostdin','-i',mp3,'-map','0:a:0','-ac','1','-ar','16000','-f','s16le','pipe:1'],{windowsHide:true,timeout:20000,maxBuffer:2_000_000});
   if(converted.error||converted.status!==0)throw new Error('MP3 konnte nicht dekodiert werden. FFmpeg im PATH prüfen (oder FFMPEG_PATH setzen).');
   const pcm=Buffer.from(converted.stdout),audio=inspectPcm(pcm);writeFileSync(wave,wav(pcm));
   const report={mode:'prepare-only',geminiCalled:false,source,audio,wav:wave};
-  writeFileSync(join(folder,'prepared.json'),JSON.stringify(report,null,2));
+  writeFileSync(join(folder,`prepared-${id}.json`),JSON.stringify(report,null,2));
   return {pcm,report};
 }
 
 export function assessRecitation(state,expected,error){
-  const transcript=state.arabic.map(x=>x.text).join(' '),sourceMatches=normalizeArabic(transcript)===normalizeArabic(expected.ar);
-  const lines=state.lines,quote=lines.length===1&&lines[0].quran?.surah===112&&lines[0].quran?.ayah===4&&lines[0].de===expected.de&&lines[0].status==='live';
-  return {passed:!error&&sourceMatches&&quote,sourceMatches,exactQuotePublished:quote,transcript,lines:lines.map(({de,status,quran})=>({de,status,quran})),error:error||null};
+  const transcript=state.arabic.map(x=>x.text).join(' '),variants=[expected.ar,...(expected.withBasmala?[expected.withBasmala]:[])];
+  const strictSourceMatches=variants.some(ar=>normalizeArabic(transcript)===normalizeArabic(ar));
+  const sourceMatches=variants.some(ar=>normalizeArabicForMatch(transcript)===normalizeArabicForMatch(ar));
+  const includesBasmala=expected.withBasmala&&normalizeArabicForMatch(transcript)===normalizeArabicForMatch(expected.withBasmala);
+  const lines=state.lines,quotes=lines.filter(l=>l.quran),quote=quotes.length===1&&(lines.length===1||includesBasmala)&&lines.every(l=>l.status==='live')&&quotes[0].quran.surah===(expected.surah||112)&&quotes[0].quran.ayah===(expected.ayah||4)&&quotes[0].de===expected.de;
+  return {passed:!error&&sourceMatches&&!!quote,sourceMatches,strictSourceMatches,exactQuotePublished:!!quote,transcript,lines:lines.map(({de,status,quran})=>({de,status,quran})),error:error||null};
 }
 
 // Uses the production PCM windowing, ASR pool, text pool, durable journal API,
@@ -80,7 +85,7 @@ async function main(){
   const args=process.argv.slice(2);
   if(args.some(a=>!['--prepare','--live'].includes(a))||args.length>1)throw new Error('Aufruf: node pilot/test-recitation.mjs --prepare oder --live');
   const {pcm,report}=await prepareRecitation();
-  console.log(`Aufnahme vorbereitet: ${source.reciter}, ${source.reference}, ${report.audio.seconds.toFixed(2)} Sekunden; ${report.audio.windows.length} Audiofenster.`);
+  console.log(`Aufnahme vorbereitet: ${report.source.reciter}, ${report.source.reference}, ${report.audio.seconds.toFixed(2)} Sekunden; ${report.audio.windows.length} Audiofenster.`);
   if(!args.includes('--live')){console.log('Nur Dateiprüfung, kein Gemini-Aufruf. Echtlauf: node pilot/test-recitation.mjs --live');return;}
   try{loadEnvFile('.env.pilot.local');}catch{}
   const db=new QuranStore(process.env.PILOT_QURAN_DB||'data/quran.sqlite',{readOnly:true});let catalog,expected;

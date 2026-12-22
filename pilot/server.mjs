@@ -22,7 +22,7 @@ if(process.env.PILOT_QURAN==='on'){
   if(!process.env.PILOT_QURAN_VERSION)throw new Error('PILOT_QURAN_VERSION muss eine geprüfte Datenversion auswählen.');
   const quran=new QuranStore(process.env.PILOT_QURAN_DB||'data/quran.sqlite',{readOnly:true});
   try{quranCatalog=quran.catalog(process.env.PILOT_QURAN_VERSION);}finally{quran.close();}
-  console.log(`Qurʾān lokal: ${quranCatalog.verified} geprüfte Güte-Verse, ${quranCatalog.matchable} zitierbare Verse (Version ${quranCatalog.version}).`);
+  console.log(`Qurʾān lokal: ${quranCatalog.verified} Quellenübersetzungen (${quranCatalog.coverage.guete} Güte, ${quranCatalog.coverage.bubenheim} Bubenheim), ${quranCatalog.matchable} eindeutig zitierbare Verse (Version ${quranCatalog.version}).`);
 }
 if(!['parallel','transcribe','legacy-live'].includes(pipeline))throw new Error('GEMINI_PIPELINE muss parallel, transcribe oder legacy-live sein.');
 if(!['demo','gemini'].includes(engine))throw new Error('PILOT_ENGINE muss demo oder gemini sein.');

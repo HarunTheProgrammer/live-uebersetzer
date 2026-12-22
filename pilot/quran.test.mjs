@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {QuranStore,QuranCatalog,normalizeArabic,GUETE_SOURCE} from './quran-store.mjs';
+import {QuranStore,QuranCatalog,normalizeArabic,normalizeArabicForMatch,GUETE_SOURCE} from './quran-store.mjs';
 import {QuranClient} from './quran-client.mjs';
 import {Store} from './store.mjs';
 import {ParallelPipeline,parallelConfig} from './parallel-pipeline.mjs';
@@ -22,6 +22,23 @@ test('full unique verse inside a lecture is isolated, source is untouched',()=>{
   const segments=c.split(source);assert.deepEqual(segments.map(x=>x.kind),['speech','quote','speech']);
   assert.equal(segments.map(x=>x.ar).join(''),source);
   assert.equal(segments[1].de,verse.de);assert.equal(segments[1].quran.ayah,4);
+});
+test('real ASR missing hamza is matched only through an unambiguous alif variant',()=>{
+  const c=catalog(),asr='ولم يكن له كفوا احد';
+  const item=c.split(asr)[0];assert.equal(item.kind,'quote');assert.equal(item.quran.matchMode,'alif-variant');assert.equal(item.ar,asr);assert.equal(item.de,verse.de);
+  assert.equal(c.split(arabic[0].ar)[0].quran.matchMode,'exact');
+  assert.notEqual(normalizeArabicForMatch('رحمة'),normalizeArabicForMatch('رحمه'));
+});
+test('alif-fold collisions are rejected globally, not only among translated verses',()=>{
+  const c=new QuranCatalog([...arabic,{surah:113,ayah:1,ar:'ولم يكن له كفوا احد'}],[verse],'test');
+  assert.equal(c.split('ولم يكن له كفوا آحد')[0].kind,'speech');
+  assert.equal(c.split(arabic[0].ar)[0].quran.matchMode,'exact');
+});
+test('Güte has priority; Bubenheim fallback retains its own publisher, version and notes',()=>{
+  const fallback={...verse,edition:'bubenheim',de:'BUBENHEIM TEST',sourceUrl:'https://quranenc.com/de/browse/german_bubenheim/112#4',sourceVersion:'1.1.6',sourceNotes:'Test footnote'};
+  for(const rows of [[fallback,verse],[verse,fallback]])assert.equal(new QuranCatalog(arabic,rows,'test').split(arabic[0].ar)[0].de,verse.de);
+  const c=new QuranCatalog(arabic,[fallback,{...verse,status:'draft'}],'test');const quote=c.split(arabic[0].ar)[0];
+  assert.equal(quote.de,fallback.de);assert.equal(quote.quran.edition,'bubenheim');assert.equal(quote.quran.sourceVersion,'1.1.6');assert.equal(quote.quran.sourceNotes,'Test footnote');assert.match(quote.quran.sourceLabel,/QuranEnc/);assert.equal(c.coverage.bubenheim,1);
 });
 test('partial, ASR-error, unreviewed and repeated canonical phrases never become quotes',()=>{
   const c=catalog();
