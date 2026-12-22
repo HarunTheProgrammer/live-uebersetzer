@@ -31,7 +31,7 @@ export default function Pilot({role}:{role:Role}) {
   const [channel,setChannel]=useState(0);
   const [audioInfo,setAudioInfo]=useState('Noch kein Eingang geöffnet.');
   const [level,setLevel]=useState(0);
-  const [gainDb,setGainDb]=useState(12);
+  const [gainDb,setGainDb]=useState(0);
   const [draft,setDraft]=useState<{line:Line;de:string;reason:string}|null>(null);
   const audio=useRef<PilotAudio|null>(null);
   const tail=useRef<HTMLDivElement>(null);

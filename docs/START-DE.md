@@ -83,7 +83,8 @@ Aufnahme. Bei fehlenden Wörtern zunächst den Audioeingang prüfen; bei klarer
 Aufnahme anschließend Übertragung und Modell mit demselben Ausschnitt vergleichen.
 
 Die Regie bietet eine Verstärkung von 0, +6, +12 oder +18 dB; voreingestellt sind
-+12 dB für den aktuell leisen Razer-Eingang. Vor dem Live-Betrieb den Pegel prüfen:
+0 dB. Im ersten Vergleich desselben Razer-Ausschnitts verbesserte +12 dB die
+Erkennung nicht (siehe ABNAHME-PILOT.md). Vor dem Live-Betrieb den Pegel prüfen:
 Verstärkung erhöht auch Rauschen und kann übersteuern. Eine Testaufnahme wird
 immer vom unveränderten Original aus verstärkt. Vorschau und Gemini-Übertragung
 verwenden dieselben PCM-Samples. Bei durch Verstärkung abgeschnittenen Spitzen

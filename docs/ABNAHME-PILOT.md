@@ -1,6 +1,6 @@
 # Prüfliste und Abnahme des Piloten
 
-Stand: 21. Dezember 2026. **Technische Demo, noch keine Freigabe für Teilnehmerbetrieb.**
+Stand: 22. Dezember 2026. **Technische Demo, noch keine Freigabe für Teilnehmerbetrieb.**
 
 ## Durchgeführte Prüfungen
 
@@ -15,7 +15,7 @@ Stand: 21. Dezember 2026. **Technische Demo, noch keine Freigabe für Teilnehmer
   Die tatsächliche Razer-Aufnahmequalität muss anschließend durch Anhören geprüft werden.
 - Verstärkung und WAV-Wiedergabe: Original bleibt unverändert, PCM16-Wertebereich,
   Formatprüfung, zeitlich verteilte Pakete, Bestätigung des Tonendes und Stopp.
-  Ein echter Gemini-Vergleich desselben Tons mit 0 und +12 dB steht noch aus.
+  Echter Gemini-Vergleich desselben Tons mit 0 und +12 dB durchgeführt; siehe unten.
 - Produktionsbuild mit Webpack und TypeScript-Prüfung.
 - ESLint für den neuen Pilot-Code ohne Befund. Der ungenutzte Upstream-Code
   enthält weiterhin ältere Lint-Befunde; er wurde nicht pauschal umgeschrieben.
@@ -39,6 +39,39 @@ npx eslint src/components/Pilot.tsx src/lib/pilot-audio.ts src/app/page.tsx src/
 
 Der Integrationstest verwendet standardmäßig Port 3012 und eine temporäre
 Datenbank. Er ruft kein Google-Modell auf und verändert nicht die Demo-Datenbank.
+
+## Echter Vergleich mit 0 und +12 dB am 22. Dezember 2026
+
+Eine vom Nutzer freigegebene achtsekündige Mikrofonaufnahme wurde unverändert
+und separat mit +12 dB über den laufenden Pilot-Server an Gemini gesendet.
+Beide neuen Abschnitte verwendeten denselben PCM16-Mono-Ton mit 16 kHz,
+je 80 zeitlich verteilte Pakete und insgesamt 256.000 Audio-Bytes.
+Die Eingangsbestätigung erfolgte vor Pause; beide Durchläufe erreichten die
+45-Sekunden-Nachlaufgrenze. Das bestätigt die Weiterleitung durch die Anwendung,
+nicht die vollständige Verarbeitung oder Erkennung durch Gemini.
+
+| Messung | Original (0 dB) | +12 dB |
+| --- | --- | --- |
+| Mittlerer Pegel | −45,8 dBFS | −33,8 dBFS |
+| Spitzenpegel | −23,8 dBFS | −11,8 dBFS |
+| Übersteuerte Samples | 0 | 0 |
+| Erstes arabisches Fragment ab Sendebeginn | 2,48 s | 2,52 s |
+| Erstes deutsches Fragment ab Sendebeginn | 2,83 s | 2,74 s |
+| Arabische Zeichen laut Diagnose | 44 | 41 |
+| Deutsche Zeichen laut Diagnose | 87 | 65 |
+
+Die verstärkte Fassung erkannte den Beginn schlechter und ließ in der deutschen
+Ausgabe eine im Originaldurchlauf enthaltene zentrale Aussage aus. Beide
+deutschen Ausgaben endeten mit demselben unvollständigen Satzanfang, der zur
+Prüfung gesperrt gespeichert wurde. Die Zeichenanzahl ist kein Qualitätsmaß;
+der Ausgabevergleich zeigt hier keinen Nutzen der Verstärkung. Ein einzelnes
+Testpaar beweist weder einen allgemeinen Pegel-Effekt noch dessen Abwesenheit.
+
+Standard bleibt deshalb 0 dB; +6, +12 und +18 dB bleiben zum gezielten Testen
+wählbar. Rohaufnahme und detaillierte Ergebnisse bleiben lokal außerhalb der
+versionierten Projektdateien. Ein längerer Vergleich mit überprüfter Referenz
+und wiederholten Durchläufen steht weiter aus. Der Audiotest verwendet den
+Backend-Live-Weg, prüft aber keine erneute Mikrofonaufnahme im Browser.
 
 ## Nächster Meilenstein: fünf Minuten freigegebener Ton
 
