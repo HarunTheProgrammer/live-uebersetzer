@@ -1,5 +1,18 @@
 # Heidelberg-Pilot starten
 
+## Neue parallele Variante mit Helium
+
+Für die aktuelle Variante gelten die Anleitung und Zeitlimits in
+[PARALLEL-KONTEXTPRUEFUNG.md](PARALLEL-KONTEXTPRUEFUNG.md).
+Sie ist der neue Serverstandard (`GEMINI_PIPELINE=parallel`). Der lokale
+Teststarter `node pilot/start-parallel.mjs` wählt ausdrücklich diesen Weg und
+aktiviert automatische Kontextüberarbeitung vor der ersten Anzeige. Er verwendet
+den separat gebauten Ordner `.next-parallel`, Port 3014 und die Testdatenbank.
+
+Die folgenden allgemeinen Hinweise zu Rollen und Betrieb gelten weiterhin.
+Der Abschnitt „Serielle Gemini-Referenz“ beschreibt dagegen den älteren,
+ausdrücklich wählbaren Weg und dessen bisherige Zeitlimits.
+
 ## Voraussetzungen und erste Probe
 
 Node.js 24 LTS, ein aktueller Browser und ein einzelner Serverprozess. Für die Demo
@@ -47,7 +60,7 @@ Bereits abgeschlossene Zeilen bleiben lesbar. Ein neuer Abschnitt
 beginnt mit einer leeren Anzeige. Gespeicherte Moderationen bleiben in der
 Datenbank. Es gibt im Pilot noch keine Archivoberfläche oder Exportfunktion.
 
-## Gemini für eine betreute Probe aktivieren
+## Serielle Gemini-Referenz für eine betreute Probe
 
 In `.env.pilot.local` setzen, dann den Server neu starten:
 
@@ -209,5 +222,6 @@ auch WAL berücksichtigen oder die App für die Sicherung sauber anhalten.
 - `goAway`, Audioausfall, Rückstau oder Verbindungsverlust unterbrechen sichtbar.
 - Kurze echte Gemini-Vergleiche sind dokumentiert, aber noch keine iOS-/Android-Saalprobe
   oder 75-Minuten-Dauerprüfung. Ein lokaler Test mit 50 Verbindungen ersetzt diese nicht.
-- Keine Tonausgabe für Leser, keine automatische Bedeutungsprüfung und keine
-  automatische Quellenrecherche. Siehe `pilot/future-agents.mjs`.
+- Keine Tonausgabe für Leser und keine automatische Quellenrecherche.
+  Die neue parallele Variante hat eine optionale Plausibilitätsprüfung;
+  sie ist kein Nachweis richtiger Bedeutung. Siehe `pilot/future-agents.mjs`.

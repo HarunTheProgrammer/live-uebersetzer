@@ -15,6 +15,7 @@
 
 # next.js
 /.next/
+/.next-parallel/
 /out/
 
 # production

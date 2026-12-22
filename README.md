@@ -5,10 +5,11 @@ eine zweisprachige Aufsicht kann Text sperren oder berichtigen. Leser benötigen
 nur einen Browser und einen Zugangscode.
 
 **Aktueller Stand:** Text-Pilot mit dauerhaft gespeicherter Moderation.
-Der Gemini-Weg transkribiert arabisches Audio mit Gemini Transcribe 1 und
-übersetzt den Text separat mit Gemini 3.8 Flash. Zwei kurze echte API-Proben
-einschließlich Audiofensterwechsel waren erfolgreich; längerer Vortragston und
-der neue Mikrofon-Livebetrieb sind noch abzunehmen. Ohne Aktivierung bleibt die Demo lokal.
+Der neue Gemini-Weg transkribiert mit Gemini Transcribe 1 und verarbeitet mehrere
+Textaufträge unabhängig davon. Gemini Helium übersetzt und kann vor der ersten
+Anzeige eine zusätzliche Kontextprüfung durchführen. Die neue Parallelität ist
+automatisiert geprüft; echte Helium-Latenz und fachliche Qualität sind noch nicht
+abgenommen. Ohne Aktivierung bleibt die Demo lokal.
 
 ## Start
 
@@ -26,6 +27,7 @@ Zugangscodes. Öffne `http://localhost:3000` zum Lesen, `/mod` für die Aufsicht
 Immer diese Skripte verwenden, da der Pilot einen eigenen HTTP-/SSE-/WS-Server hat.
 
 - [Start, Bedienung und Gemini-Probe](docs/START-DE.md)
+- [Parallele Verarbeitung, Helium-Prüfung und eigener Teststart](docs/PARALLEL-KONTEXTPRUEFUNG.md)
 - [Architektur und UML](docs/ARCHITEKTUR-PILOT.md)
 - [Tests und offene Abnahme](docs/ABNAHME-PILOT.md)
 - [Spätere Agenten und Audioausgabe als Code-Kommentar](pilot/future-agents.mjs)
@@ -37,8 +39,9 @@ npm run build
 npm run test:integration
 ```
 
-Agent 1 übersetzt. Agent 2 (Bedeutungsprüfung), Agent 3 (lokale Shamela-Recherche)
-und gesprochene Ausgabe bleiben vorerst weiterführende Ideen.
+Agent 1 übersetzt. Agent 2 prüft optional vor der Veröffentlichung; bei unsicheren
+Stellen entscheidet die Aufsicht. Agent 3 (lokale Shamela-Recherche) und
+gesprochene Ausgabe bleiben weiterführende Ideen.
 
 Dieser Fork basiert auf
 [google-gemini/gemini-live-translate-livekit](https://github.com/google-gemini/gemini-live-translate-livekit).

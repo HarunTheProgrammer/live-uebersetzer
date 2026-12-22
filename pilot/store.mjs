@@ -16,6 +16,7 @@ export class Store {
     try { this.db.exec('PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS actions (id TEXT PRIMARY KEY, body TEXT NOT NULL, result TEXT NOT NULL);'); }
     catch(error) { this.db.close(); throw error; }
     this.db.exec('CREATE TABLE IF NOT EXISTS audio_jobs (id TEXT PRIMARY KEY, section_id TEXT NOT NULL, sequence INTEGER NOT NULL, body TEXT NOT NULL, audio BLOB, created_at INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS audio_jobs_section ON audio_jobs(section_id,sequence);');
+    this.db.exec('CREATE TABLE IF NOT EXISTS pipeline_assembly (section_id TEXT PRIMARY KEY, body TEXT NOT NULL);');
     this.purgeAudio();
     if (!this.db.prepare('SELECT id FROM state WHERE id=1').get()) {
       this.save({sessionId:randomUUID(),sectionId:null,section:0,revision:0,mode:'pause',transport:'idle',streamId:null,lines:[],arabic:[],notice:'Bereit für eine betreute Probe.',usage:null});
@@ -26,7 +27,7 @@ export class Store {
       state.streamId = null; state.transport = 'error'; state.mode = 'pause';
       state.notice = 'Server neu gestartet. Regie muss die Übertragung neu beginnen.';
       state.revision++; this.save(state);
-    }else if(state.mode!=='stopped'&&state.transport==='idle'&&state.diagnostics?.pipeline==='transcribe'&&state.diagnostics.reason==='error'&&this.pipelineJobs(state.sectionId).some(job=>job.status!=='done')){
+    }else if(state.mode!=='stopped'&&state.transport==='idle'&&['transcribe','parallel'].includes(state.diagnostics?.pipeline)&&state.diagnostics.reason==='error'&&this.pipelineJobs(state.sectionId).some(job=>job.status!=='done')){
       // Older versions allowed Pause to hide a failed queue and its retry button.
       state.transport='error';state.notice='Verarbeitung unterbrochen. Gespeicherte Audioaufträge erneut verarbeiten.';
       state.revision++;this.save(state);
@@ -71,7 +72,8 @@ export class Store {
           if(a.type==='retry'){
             if(s.streamId||s.mode==='live'||s.mode==='stopped') reject(409,'Wiederholen ist nur bei beendeter oder pausierter Übertragung möglich.');
             const jobs=this.pipelineJobs(s.sectionId);
-            if(!jobs.some(j=>j.status!=='done')&&!jobs.at(-1)?.pendingAfter) reject(409,'Keine ausstehenden Aufträge.');
+            const assembly=this.db.prepare('SELECT body FROM pipeline_assembly WHERE section_id=?').get(s.sectionId);
+            if(!jobs.some(j=>j.status!=='done')&&!jobs.at(-1)?.pendingAfter&&!(assembly&&JSON.parse(assembly.body).buffer)) reject(409,'Keine ausstehenden Aufträge.');
             s.streamId=randomUUID();s.mode='pause';s.transport='draining';s.notice='Ausstehende Transkriptionen und Übersetzungen werden erneut verarbeitet.';
           }else if(a.type==='start'||a.type==='restart'){
           if(s.streamId||s.transport==='draining') reject(409,'Es gibt bereits eine Sendeberechtigung.');
@@ -109,7 +111,7 @@ export class Store {
     const streamId=s.streamId;
     if((s.reports||[]).some(r=>r.streamId===streamId))return;
     const saved={...report,streamId,sectionId:s.sectionId,section:s.section,remainderLineIds:[]};
-    if(report.pipeline==='transcribe'){
+    if(['transcribe','parallel'].includes(report.pipeline)){
       s.diagnostics=saved;s.reports=[...(s.reports||[]),saved];return;
     }
     // Nothing incomplete is published automatically. Existing moderation actions
@@ -130,8 +132,8 @@ export class Store {
       s.streamId=null;s.transport=errorMessage?'error':'idle';
       if(errorMessage){s.mode='pause';s.notice=errorMessage;}
       else s.notice=s.mode==='german'?'Übersetzung im Saal oder Fragerunde':'Pause';
-      if(report.pipeline==='transcribe'&&report.reason==='completed')s.notice+=' · Alle Audioaufträge abgeschlossen.';
-      if(report.pipeline==='transcribe'&&report.reason==='error')s.notice+=' · Aufträge gespeichert; erneute Verarbeitung möglich.';
+      if(['transcribe','parallel'].includes(report.pipeline)&&report.reason==='completed')s.notice+=' · Alle Audioaufträge abgeschlossen.';
+      if(['transcribe','parallel'].includes(report.pipeline)&&report.reason==='error')s.notice+=' · Aufträge gespeichert; erneute Verarbeitung möglich.';
       if(report.pendingOutput?.trim())s.notice+=' · Deutscher Resttext zur Prüfung gespeichert.';
       else if(report.pendingInput?.trim())s.notice+=' · Arabischer Resttext intern gespeichert.';
       if(report.reason==='timeout')s.notice+=' · Nachlaufgrenze erreicht; weitere Ausgabe nicht ausgeschlossen.';
@@ -145,6 +147,22 @@ export class Store {
     const transaction=fn=>{this.db.exec('BEGIN IMMEDIATE');try{fn();this.db.exec('COMMIT');}catch(error){this.db.exec('ROLLBACK');throw error;}};
     return {
       list:()=>this.pipelineJobs(sectionId),
+      assembly:()=>{const row=this.db.prepare('SELECT body FROM pipeline_assembly WHERE section_id=?').get(sectionId);return row?JSON.parse(row.body):{buffer:'',context:[],textSequence:0};},
+      assemble:(audioJob,assembly,works)=>{
+        const created=[];
+        transaction(()=>{
+          const s=active();
+          if(audioJob){
+            update({...audioJob,assembled:true,status:'done'});
+            if(audioJob.ar&&!s.arabic.some(a=>a.chunkId===audioJob.id))s.arabic.push({id:randomUUID(),sectionId,chunkId:audioJob.id,chunkNumber:audioJob.sequence,text:audioJob.ar,at:new Date().toISOString()});
+            this.db.prepare('UPDATE audio_jobs SET audio=NULL WHERE id=? AND section_id=?').run(audioJob.id,sectionId);
+          }
+          for(const data of works){const job={...data,id:randomUUID(),sectionId};this.db.prepare('INSERT INTO audio_jobs(id,section_id,sequence,body,audio,created_at) VALUES(?,?,?,?,NULL,?)').run(job.id,sectionId,job.sequence,JSON.stringify(job),Date.now());created.push(job);}
+          this.db.prepare('INSERT OR REPLACE INTO pipeline_assembly(section_id,body) VALUES(?,?)').run(sectionId,JSON.stringify(assembly));
+          s.revision++;this.save(s);
+        });
+        return created;
+      },
       create:({pcm,...data})=>{active();const job={...data,id:randomUUID(),sectionId};this.db.prepare('INSERT INTO audio_jobs(id,section_id,sequence,body,audio,created_at) VALUES(?,?,?,?,?,?)').run(job.id,sectionId,job.sequence,JSON.stringify(job),pcm||null,Date.now());return job;},
       update:job=>{active();update(job);},
       audio:id=>{const row=this.db.prepare('SELECT audio,created_at FROM audio_jobs WHERE id=? AND section_id=?').get(id,sectionId);if(!row?.audio||Date.now()-row.created_at>86400000)throw new Error('Gesicherte Aufnahme nicht mehr verfügbar.');return Buffer.from(row.audio);},
@@ -154,7 +172,7 @@ export class Store {
         this.db.prepare('UPDATE audio_jobs SET audio=NULL WHERE id=?').run(job.id);
         if(!s.lines.some(l=>l.chunkId===job.id))for(const item of job.items||[]){
           let text=item.de.trim();while(text){let n=text.length>650?text.lastIndexOf(' ',650):text.length;if(n<1)n=Math.min(text.length,650);
-            s.lines.push({id:randomUUID(),sectionId,chunkId:job.id,chunkNumber:job.sequence,number:s.lines.filter(l=>l.sectionId===sectionId).length+1,version:1,de:text.slice(0,n),status:item.complete?'live':'held',incomplete:!item.complete,at:new Date().toISOString(),correction:null,edited:false,history:[]});text=text.slice(n).trim();
+            s.lines.push({id:randomUUID(),sectionId,chunkId:job.id,chunkNumber:job.sequence,number:s.lines.filter(l=>l.sectionId===sectionId).length+1,version:1,de:text.slice(0,n),status:item.complete?'live':'held',incomplete:!item.complete,review:job.review?{verdict:job.review.verdict,reason:job.review.reason,mode:job.review.mode,model:job.review.model}:null,at:new Date().toISOString(),correction:null,edited:false,history:[]});text=text.slice(n).trim();
           }
         }
         s.revision++;this.save(s);

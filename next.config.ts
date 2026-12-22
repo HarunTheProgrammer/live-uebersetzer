@@ -17,6 +17,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Build the parallel pilot without replacing assets of an already running server.
+  distDir: process.env.PILOT_NEXT_DIST === 'parallel' ? '.next-parallel' : '.next',
   // The text pilot runs through pilot/server.mjs (HTTP, SSE and audio WebSocket).
   // Next standalone output does not include that custom server.
   serverExternalPackages: ["@livekit/rtc-node", "ws"],

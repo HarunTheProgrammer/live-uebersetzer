@@ -4,7 +4,7 @@ Stand: 22. Dezember 2026. **Technische Demo, noch keine Freigabe für Teilnehmer
 
 ## Durchgeführte Prüfungen
 
-- 42 automatisierte Tests für Rollen, Versionen, doppelte Befehle, Sperren,
+- 57 automatisierte Tests für Rollen, Versionen, doppelte Befehle, Sperren,
   Wiederfreigabe der letzten Berichtigung, Stopp, späte Pakete, Prozessneustart,
   Transaktionsfehler, exklusive Datenbanknutzung, PCM-Format und Gemini-Nachrichtenverarbeitung mit Testsocket.
 - Acht neue Fälle für überlappende Audiofenster, Wortzeitstempel und echte
@@ -48,6 +48,9 @@ Datenbank. Er ruft kein Google-Modell auf und verändert nicht die Demo-Datenban
 
 ## Getrennte Pipeline: echte API-Proben am 22. Dezember 2026
 
+Die folgenden echten API-Messungen betreffen die frühere serielle Variante mit
+Gemini 3.8 Flash. Sie sind kein Latenz- oder Qualitätsnachweis für Helium.
+
 Gemini Transcribe 1 und Gemini 3.8 Flash wurden über den neuen Server auf Port
 3014 mit eigener Testdatenbank geprüft. Die vorhandene Razer-WAV wurde mit 0 dB
 in Echtzeit über den authentifizierten Audio-WebSocket gesendet. Das testet den
@@ -82,9 +85,30 @@ Server neu gestartet“ gehört dagegen zum älteren Ausfall der verwalteten Tes
 
 Ein anschließender Pause-Befehl überschrieb bisher den Fehlerstatus und versteckte
 den Wiederholen-Knopf. Dieser Fehler ist korrigiert und durch zwei Regressionstests
-abgedeckt. Die Durchsatzgrenze bleibt offen: Ein anderer ASR-Anbieter allein behebt
-die blockierende Textübersetzung nicht. ASR und Übersetzung sollten getrennte
-Warteschlangen erhalten; Übersetzungsdurchsatz und Rückstau müssen erneut gemessen werden.
+abgedeckt. Die Durchsatzgrenze musste durch unabhängige Warteschlangen angegangen
+werden; ein anderer ASR-Anbieter allein behebt die blockierende Textübersetzung nicht.
+
+## Parallele Variante und Helium-Prüfung
+
+Die neue Implementierung hat zwei ASR-Plätze und drei Textplätze. Fünfzehn neue
+Tests prüfen unter anderem mehrere gleichzeitig offene Modellaufrufe, vertauschte
+Antwortreihenfolge, Leserfilter vor Veröffentlichung, exakten arabischen Satzrest,
+Stille nach dem letzten Satz, Transaktions-Rollback, Wiederaufnahme ohne erneute
+ASR, Wiederaufnahme eines allein verbliebenen Satzrests, Prüfzeitlimit, verspätete
+Antwort nach menschlicher Korrektur und strukturierte Helium-Anfragen.
+
+Ein beschleunigter Dauerlauf mit 24 simulierten Textaufträgen war erfolgreich,
+obwohl jeder einzelne Textaufruf länger als der Abstand neuer Aufträge dauerte.
+Die Ausgabe blieb geordnet und die Warteschlange wurde vollständig geleert.
+Das beweist die Entkopplung, keine reale Modellgeschwindigkeit.
+
+Separater Webpack-Produktionsbuild `.next-parallel`, TypeScript und ESLint bestanden.
+Der HTTP-/SSE-Vertragstest mit Rollen, Moderation und 50 Lesern wurde gegen diesen
+Build erneut erfolgreich ausgeführt. Es wurden dabei keine Google-Aufrufe gemacht.
+Echte Helium-Verfügbarkeit, Mikrofonprobe und das Ziel von ungefähr 20 Sekunden
+müssen noch am vom Nutzer gestarteten Server gemessen werden. Die ZIP-Ausarbeitung
+des Parallelprojekts konnte nicht bereitgestellt werden; nur der Markdown-Plan
+wurde vollständig gelesen. Details: [Parallel-Konzept](PARALLEL-KONTEXTPRUEFUNG.md).
 
 ## Früherer Live-Adapter: Vergleich mit 0 und +12 dB am 22. Dezember 2026
 

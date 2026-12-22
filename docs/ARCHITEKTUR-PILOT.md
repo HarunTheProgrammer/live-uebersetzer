@@ -1,5 +1,12 @@
 # Architektur des Text-Piloten
 
+**Aktueller Standard:** unabhängige ASR- und Textarbeiter mit optionaler Helium-Prüfung.
+Der vollständige neue Ablauf und das UML stehen in
+[PARALLEL-KONTEXTPRUEFUNG.md](PARALLEL-KONTEXTPRUEFUNG.md).
+Dieses Dokument beschreibt die gemeinsamen Rollen und die weiterhin verfügbare
+serielle Referenz (`GEMINI_PIPELINE=transcribe`). Deren Zeitlimits und
+Abhängigkeiten gelten nicht für die neue parallele Variante.
+
 Die Vorgaben aus dem Drei-Agenten-Konzept, der Gemini-Übergabe und dem Website-UML
 sind hier auf den bestehenden Fork übertragen. Die getrennte Anwendung aus der
 Übergabe wurde nicht zusätzlich eingebunden. Der Pilot enthält Agent 1 und eine
@@ -206,9 +213,10 @@ werden nicht in Local Storage gehalten.
 
 | Idee | Möglicher Ausbau | Grenze zum Pilot |
 |---|---|---|
-| Agent 2 | Bedeutung gegen arabischen Kontext prüfen; Verneinungen, Bedingungen, Zahlen und Zuschreibungen markieren | Nur Vorschläge an die Aufsicht, keine eigenen Veröffentlichungen |
+| Zusätzlicher unabhängiger Gegencheck | Den bereits vorhandenen Helium-Prüfschritt fachlich evaluieren oder um einen unabhängigen Prüfer ergänzen | Keine nachträglichen automatischen Änderungen an veröffentlichten Zeilen |
 | Agent 3 | Passagen in einem lokalen, rechtmäßig nutzbaren Shamela-Bestand suchen | Fundstellen als Kandidaten kennzeichnen; keine ungesprochenen Zitate ergänzen |
 | Audioausgabe | Opt-in-Ton auf Zuhörergeräten mit eigenem Übertragungsweg | Erst nach Textabnahme; Umgang mit bereits gesprochenen Fehlern definieren |
 
-Diese Ideen sind nur in `pilot/future-agents.mjs` beschrieben. Es werden keine
-zusätzlichen Modelle, Tools oder Rechercheprozesse gestartet.
+Shamela-Recherche und Audioausgabe sind nur in `pilot/future-agents.mjs`
+beschrieben. Agent 2 ist inzwischen optional vor der ersten Veröffentlichung
+implementiert; es werden keine Quellenrechercheprozesse gestartet.

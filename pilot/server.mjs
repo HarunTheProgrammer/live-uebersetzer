@@ -6,13 +6,14 @@ import { WebSocketServer } from 'ws';
 import { Store, PilotError } from './store.mjs';
 import { GeminiStream } from './gemini.mjs';
 import { TranscribePipeline } from './transcribe.mjs';
+import { ParallelPipeline } from './parallel-pipeline.mjs';
 try{loadEnvFile('.env.pilot.local');}catch{}
 const production=process.argv.includes('--production');
 const port=Number(process.env.PORT||3000);
 const origin=process.env.PUBLIC_ORIGIN||`http://localhost:${port}`;
 const engine=process.env.PILOT_ENGINE||'demo';
-const pipeline=process.env.GEMINI_PIPELINE||'transcribe';
-if(!['transcribe','legacy-live'].includes(pipeline))throw new Error('GEMINI_PIPELINE muss transcribe oder legacy-live sein.');
+const pipeline=process.env.GEMINI_PIPELINE||'parallel';
+if(!['parallel','transcribe','legacy-live'].includes(pipeline))throw new Error('GEMINI_PIPELINE muss parallel, transcribe oder legacy-live sein.');
 if(!['demo','gemini'].includes(engine))throw new Error('PILOT_ENGINE muss demo oder gemini sein.');
 const passwords={reader:process.env.READER_CODE,moderator:process.env.MODERATOR_PASSWORD,director:process.env.DIRECTOR_PASSWORD};
 if(Object.values(passwords).some(p=>!p||p.length<12)||new Set(Object.values(passwords)).size!==3)throw new Error('Drei unterschiedliche Zugangscodes mit mindestens 12 Zeichen konfigurieren. Siehe .env.pilot.example.');
@@ -36,7 +37,7 @@ function createAdapter(active,recover=false){
       if(sender!==active)return;
       if(recover){publish();return;}
       if(store.get().mode!=='live')return;
-      active.seen=Date.now();store.updateStream(active.id,s=>{s.transport='connecting';s.notice=pipeline==='transcribe'?'Audioeingang bereit. Arabische Transkription und deutsche Übersetzung getrennt.':'Gemini bereit. Warte auf Ton.';});
+      active.seen=Date.now();store.updateStream(active.id,s=>{s.transport='connecting';s.notice=pipeline!=='legacy-live'?'Audioeingang bereit. Arabische Transkription und deutsche Übersetzung getrennt.':'Gemini bereit. Warte auf Ton.';});
       active.ws?.send(JSON.stringify({type:'ready'}));publish();
     },
     onText:(text,source)=>{if(sender===active&&store.append(active.id,text,source))publish();},
@@ -45,7 +46,12 @@ function createAdapter(active,recover=false){
     onError:message=>{if(sender===active)failStream(active.id,message);},
     onDrain:report=>{if(sender!==active)return;try{store.finishStream(active.id,report);closeSender();publish();}catch{failStream(active.id,'Abschluss konnte nicht gespeichert werden.');}}
   };
-  return pipeline==='transcribe'?new TranscribePipeline({...callbacks,journal:store.pipelineJournal(active.id,store.get().sectionId),recover}):new GeminiStream(callbacks);
+  if(pipeline==='legacy-live')return new GeminiStream(callbacks);
+  const journal=store.pipelineJournal(active.id,store.get().sectionId);
+  // Recover an old section with its original algorithm; never reinterpret its ownership.
+  const oldSection=recover&&journal.list().some(job=>!job.kind);
+  const Adapter=(recover?oldSection:pipeline==='transcribe')?TranscribePipeline:ParallelPipeline;
+  return new Adapter({...callbacks,journal,recover});
 }
 const server=createServer(async(req,res)=>{
   let path;try{path=new URL(req.url,origin).pathname;}catch{return json(res,400,{error:'Ungültige Adresse.'});}
@@ -68,7 +74,7 @@ const server=createServer(async(req,res)=>{
     if(path==='/session/actions'&&req.method==='POST'){
       validOrigin(req);const auth=authenticated(req);const a=await body(req);
       if(['start','restart','retry'].includes(a.type)&&engine==='gemini'&&!process.env.GEMINI_API_KEY)throw new PilotError(503,'Gemini-Zugang fehlt. Kein automatischer Wechsel zu Demodaten.');
-      if(a.type==='retry'&&(engine!=='gemini'||pipeline!=='transcribe'))throw new PilotError(409,'Wiederholen ist nur für die getrennte Transkription verfügbar.');
+      if(a.type==='retry'&&(engine!=='gemini'||pipeline==='legacy-live'))throw new PilotError(409,'Wiederholen ist nur für die getrennte Transkription verfügbar.');
       if(a.type==='stop'&&['director','moderator'].includes(auth.role)&&sender?.adapter)store.updateStream(sender.id,s=>{s.diagnostics=sender.adapter.diagnostics();});
       const result=store.action(auth.role,auth.actor,a);
       if(!result.duplicate){

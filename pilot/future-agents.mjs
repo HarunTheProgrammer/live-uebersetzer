@@ -1,11 +1,12 @@
 /**
- * Design notes only. None of these components runs in the pilot.
+ * Current review and remaining roadmap.
  *
- * Agent 2: inspect meaning against the original Arabic context. Flag negations,
- * conditions, exceptions, quantities, names and attributions. Proposals go to
- * the human moderator; this agent must never overwrite or release reader text.
- * A review needs the line ID, original version and enough surrounding context.
- * Arabic and German streaming transcripts are NOT automatically aligned pairs.
+ * Agent 2 now runs optionally in context-client.mjs / parallel-pipeline.mjs.
+ * It checks the fixed Arabic source and German draft before first publication.
+ * PILOT_REVIEW=auto may rewrite that initial draft; suggest keeps rewrites private.
+ * Missing/invalid settings disable the review. Uncertainty/timeouts hold the line.
+ * It never overwrites a published or human-edited line. This is not a verifier
+ * of the original audio, nor a guarantee that the Arabic ASR text is correct.
  *
  * Agent 3: retrieve candidate passages from a licensed local Shamela corpus.
  * Keep source metadata and exact quotations separate from the live transcript.
@@ -16,4 +17,4 @@
  * pilot passes its acceptance tests. Define what to do with already spoken
  * incorrect translations before enabling it. The current reader receives text.
  */
-export const roadmapOnly=Object.freeze({meaningReview:false,localShamela:false,readerAudio:false});
+export const roadmapOnly=Object.freeze({localShamela:false,readerAudio:false});
